@@ -4,19 +4,30 @@ The build fetches pinned revisions of:
 
 - [libhybris](https://github.com/libhybris/libhybris)
 - [Linux-on-droid Android headers](https://github.com/Linux-on-droid/android-headers-30)
-- [sysvk](https://github.com/xMeM/sysvk)
-- [xMeM Vulkan WSI layer](https://github.com/xMeM/vulkan-wsi-layer)
+- [ZenFox Mali_Termux-WSI](https://github.com/ZenFox3/Mali_Termux-WSI)
 - [Khronos Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers)
-- [Khronos Vulkan-Loader](https://github.com/KhronosGroup/Vulkan-Loader)
+- [Khronos SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)
 
-Their licenses remain applicable to the resulting sources, binaries and
+Their licenses remain applicable to the resulting sources, binaries, and
 headers. Exact revisions are recorded in `build/source-lock.json`.
 
-The initial SPHAL loader, Vulkan dispatch, and X11 AHardwareBuffer reference
-implementations shared for this bring-up were written by
-[ZenFox3](https://github.com/ZenFox3). The production code in this repository
-was subsequently split across pinned libhybris, sysvk, Khronos Loader, and
-xMeM WSI components, but retains that work's architectural contribution.
+Mali_Termux-WSI is MIT licensed, Copyright (c) 2026 ZenFox. The package installs
+its complete license as
+`share/licenses/proot-sphal/Mali_Termux-WSI.LICENSE`. The API shims, dispatch,
+XCB/AHardwareBuffer WSI, and initial SPHAL integration used here are ZenFox's
+work; this repository applies the qualified glibc/libhybris, lifecycle, ABI,
+GBM, and OpenCL adaptations recorded under `patches/mali-termux-wsi/`.
+
+Mali_Termux-WSI vendors additional source used by the packaged targets:
+
+- libtess2, under the SGI Free Software License B 2.0;
+- bcdec, used here under its MIT license option; and
+- GLFW source, under the zlib/libpng license.
+
+Pinned SPIRV-Cross is linked statically into ZenFox `libGL.so.1` and is licensed
+under Apache-2.0. The artifact installs the complete libtess2, bcdec, GLFW,
+SPIRV-Cross, Mali_Termux-WSI, and libhybris license texts under
+`share/licenses/proot-sphal`.
 
 The raw AArch64 thread-pointer patch is adapted from work by Nikita Ukhrenkov
 and Sophie Winter in the wmww/libhybris fork:
@@ -26,10 +37,5 @@ and Sophie Winter in the wmww/libhybris fork:
 - [Thread-ID TLS shadow](https://github.com/wmww/libhybris/commit/a7674b19cbd52600e14c990d3897a692140db2ed)
 
 See the source repositories and patch headers for copyright and license details.
-
-The paired server patch set targets
-[Termux:X11](https://github.com/termux/termux-x11), which is GPL-3.0 licensed.
-Redistributors of a combined Termux:X11 binary must meet its corresponding
-source and license obligations. CI publishes the binary separately from the
-source tree together with the exact patch set; its corresponding source is the
-pinned upstream revision plus those patches.
+Stock Termux:X11 is an external runtime dependency and is not modified or
+redistributed by this project.

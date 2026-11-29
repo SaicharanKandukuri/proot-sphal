@@ -1,0 +1,460 @@
+From: uDroid graphics runtime
+Subject: [PATCH] opencl: make the glibc baseline reproducible and fail-fast
+
+Replace live vendor-library symbol generation with a checked-in, provider-
+independent OpenCL 1.0 core-compute manifest.  The same manifest drives the
+trampolines and a generated OPENCL_1.0 version node.  Generate through a
+temporary file, compare against the checked-in map, and atomically publish only
+on success so drift cannot poison later incremental builds.  Later API tiers and
+optional GL, EGL, and vendor extensions remain outside this baseline.
+
+For glibc, use HYBRIS_TLS_PRELOAD as the single explicit provider selected by
+the unified launcher, require an absolute /vendor or /odm path, load that exact
+path, and resolve Android-handle symbols through shim_dlsym.  Native Bionic
+continues to use MALI_SPHAL_DEFAULT.  Abort during construction when the
+provider or any required baseline symbol is missing, so no trampoline can
+branch through NULL.
+
+Advertise SONAME libOpenCL.so.1 and a symlink only for glibc.  Preserve the
+native libOpenCL.so SONAME and copied alias.
+
+diff --git a/API/CL/Include/cl.map b/API/CL/Include/cl.map
+index 2b9dba3..e06a18f 100644
+--- a/API/CL/Include/cl.map
++++ b/API/CL/Include/cl.map
+@@ -66,70 +66,6 @@ OPENCL_1.0 {
+     clEnqueueWaitForEvents;
+     clEnqueueBarrier;
+     clGetExtensionFunctionAddress;
++  local:
++    *;
+ };
+-OPENCL_1.1 {
+-  global:
+-    clCreateSubBuffer;
+-    clSetMemObjectDestructorCallback;
+-    clCreateUserEvent;
+-    clSetUserEventStatus;
+-    clSetEventCallback;
+-    clEnqueueReadBufferRect;
+-    clEnqueueWriteBufferRect;
+-    clEnqueueCopyBufferRect;
+-} OPENCL_1.0;
+-OPENCL_1.2 {
+-  global:
+-    clCreateSubDevices;
+-    clRetainDevice;
+-    clReleaseDevice;
+-    clCreateImage;
+-    clCreateProgramWithBuiltInKernels;
+-    clCompileProgram;
+-    clLinkProgram;
+-    clUnloadPlatformCompiler;
+-    clGetKernelArgInfo;
+-    clEnqueueFillBuffer;
+-    clEnqueueFillImage;
+-    clEnqueueMigrateMemObjects;
+-    clEnqueueMarkerWithWaitList;
+-    clEnqueueBarrierWithWaitList;
+-    clGetExtensionFunctionAddressForPlatform;
+-} OPENCL_1.1;
+-OPENCL_2.0 {
+-  global:
+-    clCreateCommandQueueWithProperties;
+-    clCreatePipe;
+-    clGetPipeInfo;
+-    clSVMAlloc;
+-    clSVMFree;
+-    clCreateSamplerWithProperties;
+-    clSetKernelArgSVMPointer;
+-    clSetKernelExecInfo;
+-    clEnqueueSVMFree;
+-    clEnqueueSVMMemcpy;
+-    clEnqueueSVMMemFill;
+-    clEnqueueSVMMap;
+-    clEnqueueSVMUnmap;
+-} OPENCL_1.2;
+-OPENCL_2.1 {
+-  global:
+-    clSetDefaultDeviceCommandQueue;
+-    clGetDeviceAndHostTimer;
+-    clGetHostTimer;
+-    clCreateProgramWithIL;
+-    clCloneKernel;
+-    clGetKernelSubGroupInfo;
+-    clEnqueueSVMMigrateMem;
+-} OPENCL_2.0;
+-OPENCL_2.2 {
+-  global:
+-    clSetProgramReleaseCallback;
+-    clSetProgramSpecializationConstant;
+-} OPENCL_2.1;
+-OPENCL_3.0 {
+-  global:
+-    clCreateBufferWithProperties;
+-    clCreateImageWithProperties;
+-    clSetContextDestructorCallback;
+-} OPENCL_2.2;
+diff --git a/API/CL/Include/cl_list.h b/API/CL/Include/cl_list.h
+index 0d3ea60..c3a3731 100644
+--- a/API/CL/Include/cl_list.h
++++ b/API/CL/Include/cl_list.h
+@@ -1,122 +1,70 @@
+-X(clBuildProgram)
+-X(clCloneKernel)
+-X(clCompileProgram)
+-X(clCreateBuffer)
+-X(clCreateBufferWithProperties)
+-X(clCreateCommandQueue)
+-X(clCreateCommandQueueWithProperties)
+-X(clCreateCommandQueueWithPropertiesKHR)
++/* OpenCL 1.0 core-compute ABI.
++ * Provider qualification: /vendor/lib64/egl/libGLES_mali.so.
++ * Keep optional GL/EGL interop, vendor extensions, and later API tiers out of
++ * this fail-fast baseline until they have separate qualification. */
++X(clGetPlatformIDs)
++X(clGetPlatformInfo)
++X(clGetDeviceIDs)
++X(clGetDeviceInfo)
+ X(clCreateContext)
+ X(clCreateContextFromType)
+-X(clCreateFromEGLImageKHR)
+-X(clCreateImage)
++X(clRetainContext)
++X(clReleaseContext)
++X(clGetContextInfo)
++X(clCreateCommandQueue)
++X(clRetainCommandQueue)
++X(clReleaseCommandQueue)
++X(clGetCommandQueueInfo)
++X(clSetCommandQueueProperty)
++X(clCreateBuffer)
+ X(clCreateImage2D)
+ X(clCreateImage3D)
+-X(clCreateImageWithProperties)
++X(clRetainMemObject)
++X(clReleaseMemObject)
++X(clGetSupportedImageFormats)
++X(clGetMemObjectInfo)
++X(clGetImageInfo)
++X(clCreateSampler)
++X(clRetainSampler)
++X(clReleaseSampler)
++X(clGetSamplerInfo)
++X(clCreateProgramWithSource)
++X(clCreateProgramWithBinary)
++X(clRetainProgram)
++X(clReleaseProgram)
++X(clBuildProgram)
++X(clUnloadCompiler)
++X(clGetProgramInfo)
++X(clGetProgramBuildInfo)
+ X(clCreateKernel)
+ X(clCreateKernelsInProgram)
+-X(clCreatePipe)
+-X(clCreateProgramWithBinary)
+-X(clCreateProgramWithBuiltInKernels)
+-X(clCreateProgramWithIL)
+-X(clCreateProgramWithILKHR)
+-X(clCreateProgramWithSource)
+-X(clCreateSampler)
+-X(clCreateSamplerWithProperties)
+-X(clCreateSubBuffer)
+-X(clCreateSubDevices)
+-X(clCreateUserEvent)
+-X(clEnqueueAcquireEGLObjectsKHR)
+-X(clEnqueueBarrier)
+-X(clEnqueueBarrierWithWaitList)
++X(clRetainKernel)
++X(clReleaseKernel)
++X(clSetKernelArg)
++X(clGetKernelInfo)
++X(clGetKernelWorkGroupInfo)
++X(clWaitForEvents)
++X(clGetEventInfo)
++X(clRetainEvent)
++X(clReleaseEvent)
++X(clGetEventProfilingInfo)
++X(clFlush)
++X(clFinish)
++X(clEnqueueReadBuffer)
++X(clEnqueueWriteBuffer)
+ X(clEnqueueCopyBuffer)
+-X(clEnqueueCopyBufferRect)
+-X(clEnqueueCopyBufferToImage)
++X(clEnqueueReadImage)
++X(clEnqueueWriteImage)
+ X(clEnqueueCopyImage)
+ X(clEnqueueCopyImageToBuffer)
+-X(clEnqueueFillBuffer)
+-X(clEnqueueFillImage)
++X(clEnqueueCopyBufferToImage)
+ X(clEnqueueMapBuffer)
+ X(clEnqueueMapImage)
+-X(clEnqueueMarker)
+-X(clEnqueueMarkerWithWaitList)
+-X(clEnqueueMigrateMemObjects)
++X(clEnqueueUnmapMemObject)
+ X(clEnqueueNDRangeKernel)
+-X(clEnqueueNativeKernel)
+-X(clEnqueueReadBuffer)
+-X(clEnqueueReadBufferRect)
+-X(clEnqueueReadImage)
+-X(clEnqueueReleaseEGLObjectsKHR)
+-X(clEnqueueSVMFree)
+-X(clEnqueueSVMMap)
+-X(clEnqueueSVMMemFill)
+-X(clEnqueueSVMMemcpy)
+-X(clEnqueueSVMMigrateMem)
+-X(clEnqueueSVMUnmap)
+ X(clEnqueueTask)
+-X(clEnqueueUnmapMemObject)
++X(clEnqueueNativeKernel)
++X(clEnqueueMarker)
+ X(clEnqueueWaitForEvents)
+-X(clEnqueueWriteBuffer)
+-X(clEnqueueWriteBufferRect)
+-X(clEnqueueWriteImage)
+-X(clFinish)
+-X(clFlush)
+-X(clGetCommandQueueInfo)
+-X(clGetContextInfo)
+-X(clGetDeviceAndHostTimer)
+-X(clGetDeviceIDs)
+-X(clGetDeviceInfo)
+-X(clGetEventInfo)
+-X(clGetEventProfilingInfo)
++X(clEnqueueBarrier)
+ X(clGetExtensionFunctionAddress)
+-X(clGetExtensionFunctionAddressForPlatform)
+-X(clGetHostTimer)
+-X(clGetImageInfo)
+-X(clGetKernelArgInfo)
+-X(clGetKernelInfo)
+-X(clGetKernelSubGroupInfo)
+-X(clGetKernelSubGroupInfoKHR)
+-X(clGetKernelWorkGroupInfo)
+-X(clGetMemObjectInfo)
+-X(clGetPipeInfo)
+-X(clGetPlatformIDs)
+-X(clGetPlatformInfo)
+-X(clGetProgramBuildInfo)
+-X(clGetProgramInfo)
+-X(clGetSamplerInfo)
+-X(clGetSupportedImageFormats)
+-X(clIcdGetPlatformIDsKHR)
+-X(clImportMemoryARM)
+-X(clLinkProgram)
+-X(clReleaseCommandQueue)
+-X(clReleaseContext)
+-X(clReleaseDevice)
+-X(clReleaseEvent)
+-X(clReleaseKernel)
+-X(clReleaseMemObject)
+-X(clReleaseProgram)
+-X(clReleaseSampler)
+-X(clRetainCommandQueue)
+-X(clRetainContext)
+-X(clRetainDevice)
+-X(clRetainEvent)
+-X(clRetainKernel)
+-X(clRetainMemObject)
+-X(clRetainProgram)
+-X(clRetainSampler)
+-X(clSVMAlloc)
+-X(clSVMFree)
+-X(clSetCommandQueueProperty)
+-X(clSetContextDestructorCallback)
+-X(clSetDefaultDeviceCommandQueue)
+-X(clSetEventCallback)
+-X(clSetKernelArg)
+-X(clSetKernelArgSVMPointer)
+-X(clSetKernelExecInfo)
+-X(clSetMemObjectDestructorCallback)
+-X(clSetProgramReleaseCallback)
+-X(clSetProgramSpecializationConstant)
+-X(clSetUserEventStatus)
+-X(clUnloadCompiler)
+-X(clUnloadPlatformCompiler)
+-X(clWaitForEvents)
+diff --git a/API/CL/Scripts/libOpenCL_shim.c b/API/CL/Scripts/libOpenCL_shim.c
+index a0b4416..ed9e6f3 100644
+--- a/API/CL/Scripts/libOpenCL_shim.c
++++ b/API/CL/Scripts/libOpenCL_shim.c
+@@ -2,7 +2,9 @@
+  * libOpenCL_shim.c - libOpenCL.so.1 for Mali: AArch64 trampolines to cl* in libGLES_mali.so (SPHAL).
+  * Regular OpenCL apps (clinfo, pyopencl, ffmpeg...) see the driver without an ICD loader.
+  */
++#ifndef _GNU_SOURCE
+ #define _GNU_SOURCE
++#endif
+ #include "mali_sphal.h"
+ #include <stdlib.h>
+ #include <string.h>
+@@ -17,9 +19,10 @@
+ #define HIDDEN __attribute__((visibility("hidden")))
+ 
+ #define X(n) HIDDEN void* p_##n;
+-#include "cl_list.h"
++#include "../Include/cl_list.h"
+ #undef X
+ 
++#ifndef CL_SHIM_TEST
+ #define X(n)                                              \
+     EXPORT __attribute__((naked)) void n(void) {          \
+         __asm__ volatile(                                 \
+@@ -27,14 +30,63 @@
+             "ldr  x16, [x16, #:lo12:p_" #n "]\n\t"        \
+             "br   x16\n");                                \
+     }
+-#include "cl_list.h"
++#include "../Include/cl_list.h"
+ #undef X
++#endif
++
++typedef void* (*cl_resolve_fn)(void*, const char*);
++
++static const char* cl_provider_path(void) {
++#ifdef SHIM_GLIBC
++    const char* path = getenv("HYBRIS_TLS_PRELOAD");
++    if (!path || !*path) return NULL;
++    if (strncmp(path, "/vendor/", 8) && strncmp(path, "/odm/", 5)) return NULL;
++    return path;
++#else
++    return MALI_SPHAL_DEFAULT;
++#endif
++}
++
++static const char* cl_resolve_all(void* handle, cl_resolve_fn resolve) {
++#define X(n) do { p_##n = resolve(handle, #n); if (!p_##n) return #n; } while (0);
++#include "../Include/cl_list.h"
++#undef X
++    return NULL;
++}
++
++#ifdef CL_SHIM_TEST
++EXPORT const char* cl_shim_test_resolve(void* handle, cl_resolve_fn resolve) {
++    return cl_resolve_all(handle, resolve);
++}
++EXPORT const char* cl_shim_test_provider(void) {
++    return cl_provider_path();
++}
++#else
++
++__attribute__((noreturn))
++static void cl_shim_fatal(const char* provider, const char* detail) {
++    fprintf(stderr, "[cl-shim] provider %s: %s\n",
++            provider ? provider : "<unset>", detail);
++    abort();
++}
+ 
+ __attribute__((constructor))
+ static void cl_shim_init(void) {
+-    void* h = mali_sphal_load(MALI_SPHAL_DEFAULT);
+-    if (!h) { fprintf(stderr, "[cl-shim] failed to load Mali driver\n"); return; }
+-#define X(n) p_##n = dlsym(h, #n);
+-#include "cl_list.h"
+-#undef X
++    const char* provider = cl_provider_path();
++    if (!provider)
++        cl_shim_fatal(NULL, "HYBRIS_TLS_PRELOAD must name an absolute /vendor or /odm provider");
++    void* h = mali_sphal_load(provider);
++    if (!h) {
++        char message[512];
++        snprintf(message, sizeof message, "load failed: %s", shim_dlerror());
++        cl_shim_fatal(provider, message);
++    }
++    const char* missing = cl_resolve_all(h, shim_dlsym);
++    if (missing) {
++        char message[512];
++        snprintf(message, sizeof message, "missing required OpenCL 1.0 symbol %s: %s",
++                 missing, shim_dlerror());
++        cl_shim_fatal(provider, message);
++    }
+ }
++#endif
+diff --git a/makefile b/makefile
+index d35f9ef..8b6de9d 100644
+--- a/makefile
++++ b/makefile
+@@ -162,10 +162,17 @@ CL_DIR      := API/CL
+ CL_SRC      := $(CL_DIR)/Scripts/libOpenCL_shim.c
+ CL_OUT      := $(BUILD)/libOpenCL.so.1
+ CL_MAP      := $(BUILD)/cl/cl.map
+-CL_LIST_H   := $(BUILD)/cl/cl_list.h
+-CL_GEN_SH   := $(BUILD)/cl/gen_cl_exports.sh
+-CL_CFLAGS   := -I$(CL_DIR)/Include -I$(BUILD)/cl -IAPI/EGL/Include
++CL_MAP_SRC  := $(CL_DIR)/Include/cl.map
++CL_LIST_H   := $(CL_DIR)/Include/cl_list.h
++CL_CFLAGS   := -I$(CL_DIR)/Include -IAPI/EGL/Include
+ CL_LIBS     := -ldl
++ifeq ($(GLIBC),1)
++CL_SONAME   := libOpenCL.so.1
++CL_ALIAS    := ln -sf libOpenCL.so.1 $(BUILD)/libOpenCL.so
++else
++CL_SONAME   := libOpenCL.so
++CL_ALIAS    := cp $(CL_OUT) $(BUILD)/libOpenCL.so
++endif
+ 
+ 
+ .PHONY: all vulkan glu glut glfw gbm drm dri gles gles1 egl gl cl protocols clean
+@@ -290,40 +297,30 @@ $(GL_OUT): $(GL_SHIM_OBJ) $(GL_BRIDGE_OBJ) | $(EGL_OUT)
+ 	cp $(GL_OUT) $(BUILD)/libGLX.so
+ 	cp $(GL_OUT) $(BUILD)/libGLX.so.0
+ 
+-$(CL_LIST_H) $(CL_MAP): $(CL_SRC)
++$(CL_MAP): $(CL_LIST_H) $(CL_MAP_SRC)
+ 	@mkdir -p $(@D)
+-	@printf '%s\n' \
+-		'#!/bin/sh' \
+-		'set -e' \
+-		'LIB="$$1"; LIST_H="$$2"; MAP_F="$$3"' \
+-		'"$(NM)" -D --defined-only "$$LIB" | grep -E " T cl[A-Z]" | sed -E "s/.* T (cl[A-Za-z0-9_]+).*/X(\1)/" | sort -u > "$$LIST_H"' \
+-		'echo "OpenCL symbols found: $$(wc -l < "$$LIST_H")"' \
+-		'emit() {' \
+-		'  ver="$$1"; prev="$$2"; shift 2' \
+-		'  echo "$$ver {"' \
+-		'  echo "  global:"' \
+-		'  for s in "$$@"; do grep -qxF "X($$s)" "$$LIST_H" && echo "    $$s;"; done' \
+-		'  if [ -n "$$prev" ]; then echo "} $$prev;"; else echo "};"; fi' \
+-		'}' \
+-		'{' \
+-		'  emit OPENCL_1.0 "" clGetPlatformIDs clGetPlatformInfo clGetDeviceIDs clGetDeviceInfo clCreateContext clCreateContextFromType clRetainContext clReleaseContext clGetContextInfo clCreateCommandQueue clRetainCommandQueue clReleaseCommandQueue clGetCommandQueueInfo clCreateBuffer clRetainMemObject clReleaseMemObject clGetSupportedImageFormats clGetMemObjectInfo clGetImageInfo clCreateSampler clRetainSampler clReleaseSampler clGetSamplerInfo clCreateProgramWithSource clCreateProgramWithBinary clRetainProgram clReleaseProgram clBuildProgram clUnloadCompiler clGetProgramInfo clGetProgramBuildInfo clCreateKernel clCreateKernelsInProgram clRetainKernel clReleaseKernel clSetKernelArg clGetKernelInfo clGetKernelWorkGroupInfo clWaitForEvents clGetEventInfo clRetainEvent clReleaseEvent clGetEventProfilingInfo clFlush clFinish clEnqueueReadBuffer clEnqueueWriteBuffer clEnqueueCopyBuffer clEnqueueReadImage clEnqueueWriteImage clEnqueueCopyImage clEnqueueMapBuffer clEnqueueMapImage clEnqueueUnmapMemObject clEnqueueNDRangeKernel clEnqueueTask clEnqueueNativeKernel clEnqueueMarker clEnqueueWaitForEvents clEnqueueBarrier clGetExtensionFunctionAddress' \
+-		'  emit OPENCL_1.1 OPENCL_1.0 clCreateSubBuffer clSetMemObjectDestructorCallback clEnqueueReadBufferRect clEnqueueWriteBufferRect clEnqueueCopyBufferRect clCreateUserEvent clSetUserEventStatus clSetEventCallback clGetGLObjectInfo clGetGLTextureInfo clEnqueueAcquireGLObjects clEnqueueReleaseGLObjects clCreateEventFromGLsyncKHR' \
+-		'  emit OPENCL_1.2 OPENCL_1.1 clCreateSubDevices clRetainDevice clReleaseDevice clCreateImage clCreateProgramWithBuiltInKernels clCompileProgram clLinkProgram clUnloadPlatformCompiler clGetKernelArgInfo clEnqueueFillBuffer clEnqueueFillImage clEnqueueMigrateMemObjects clEnqueueMarkerWithWaitList clEnqueueBarrierWithWaitList clGetExtensionFunctionAddressForPlatform' \
+-		'  emit OPENCL_2.0 OPENCL_1.2 clCreateCommandQueueWithProperties clCreatePipe clGetPipeInfo clSVMAlloc clSVMFree clEnqueueSVMFree clEnqueueSVMMemcpy clEnqueueSVMMemFill clEnqueueSVMMap clEnqueueSVMUnmap clCreateSamplerWithProperties clSetKernelArgSVMPointer clSetKernelExecInfo clEnqueueSVMigrateMem' \
+-		'  emit OPENCL_2.1 OPENCL_2.0 clSetDefaultDeviceCommandQueue clGetDeviceAndHostTimer clGetHostTimer clCreateProgramWithIL clCloneKernel clGetKernelSubGroupInfo clEnqueueSVMMigrateMem' \
+-		'  emit OPENCL_2.2 OPENCL_2.1 clSetProgramReleaseCallback clSetProgramSpecializationConstant' \
+-		'  emit OPENCL_3.0 OPENCL_2.2 clCreateBufferWithProperties clCreateImageWithProperties clSetContextDestructorCallback' \
+-		'} > "$$MAP_F"' \
+-		> "$(CL_GEN_SH)"
+-	@chmod +x "$(CL_GEN_SH)"
+-	@"$(CL_GEN_SH)" "$(MALI_CL_LIB)" "$(CL_LIST_H)" "$(CL_MAP)"
++	@tmp="$@.tmp"; rm -f "$$tmp"; trap 'rm -f "$$tmp"' EXIT HUP INT TERM; { \
++		echo 'OPENCL_1.0 {'; \
++		echo '  global:'; \
++		sed -n 's/^X(\(cl[A-Za-z0-9_]*\))$$/    \1;/p' "$(CL_LIST_H)"; \
++		echo '  local:'; \
++		echo '    *;'; \
++		echo '};'; \
++	} > "$$tmp"; \
++	if ! cmp -s "$$tmp" "$(CL_MAP_SRC)"; then \
++		echo "OpenCL manifest/map mismatch: regenerate $(CL_MAP_SRC)" >&2; \
++		diff -u "$(CL_MAP_SRC)" "$$tmp" >&2; \
++		rm -f "$$tmp"; \
++		exit 1; \
++	fi; \
++	mv -f "$$tmp" "$@"; trap - EXIT HUP INT TERM
+ 
+ $(CL_OUT): $(CL_SRC) $(CL_LIST_H) $(CL_MAP)
+ 	@mkdir -p $(BUILD)
+ 	$(CC) $(CFLAGS) $(CL_CFLAGS) -fvisibility=hidden -shared \
+-		-Wl,-soname,libOpenCL.so -Wl,--version-script=$(CL_MAP) \
++		-Wl,-soname,$(CL_SONAME) -Wl,--version-script=$(CL_MAP) \
+ 		$< -o $@ $(LDFLAGS) $(CL_LIBS)
+-	cp $(CL_OUT) $(BUILD)/libOpenCL.so
++	$(CL_ALIAS)
+ 
+ 
+ clean:
+

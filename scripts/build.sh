@@ -6,8 +6,8 @@ usage()
     cat >&2 <<'EOF'
 Usage: build.sh OUTPUT_DIRECTORY
 
-Build the complete pinned AArch64 PRoot vendor-Vulkan stack: libhybris SPHAL
-runtime, Vulkan Loader, sysvk, AHardwareBuffer wrapper, xMeM X11 WSI and probes.
+Build the complete pinned AArch64 PRoot Mali stack: libhybris plus the qualified
+ZenFox Vulkan, GBM, GLES, EGL, GL, GLU, GLUT, GLFW and OpenCL targets.
 OUTPUT_DIRECTORY must not already exist.
 EOF
 }
@@ -53,9 +53,7 @@ fetch_locked()
     }
 }
 
-for source in \
-    libhybris android_headers sysvk vulkan_headers vulkan_loader \
-    xmem_wsi wsi_headers; do
+for source in libhybris android_headers mali_termux_wsi vulkan_headers spirv_cross; do
     fetch_locked "$source"
 done
 
@@ -65,17 +63,23 @@ for patch in "$repo_root"/patches/libhybris/*.patch; do
 done
 git -C "$output/src/libhybris" diff --check
 
-git -C "$output/src/sysvk" apply --check \
-    "$repo_root/patches/sysvk/0001-discover-and-validate-explicit-vulkan-hal.patch"
-git -C "$output/src/sysvk" apply \
-    "$repo_root/patches/sysvk/0001-discover-and-validate-explicit-vulkan-hal.patch"
-git -C "$output/src/sysvk" diff --check
-
-for patch in "$repo_root"/patches/xmem-wsi/*.patch; do
-    git -C "$output/src/xmem_wsi" apply --check "$patch"
-    git -C "$output/src/xmem_wsi" apply "$patch"
+zenfox_patches=(
+    0001-build-gl-shims-for-glibc.patch
+    0002-match-fallback-pixmap-depth-to-window.patch
+    0003-include-stdio-for-wayland-server.patch
+    0004-use-standard-vulkan-gipa-field.patch
+    0005-fix-glfw-default-context-and-header-path.patch
+    0006-reset-native-display-cache-after-terminate.patch
+    0007-version-gles-library-sonames.patch
+    0008-port-gbm-ahb-to-glibc-hybris.patch
+    0012-port-opencl-baseline-to-glibc.patch
+)
+for patch_name in "${zenfox_patches[@]}"; do
+    patch=$repo_root/patches/mali-termux-wsi/$patch_name
+    git -C "$output/src/mali_termux_wsi" apply --check "$patch"
+    git -C "$output/src/mali_termux_wsi" apply "$patch"
 done
-git -C "$output/src/xmem_wsi" diff --check
+git -C "$output/src/mali_termux_wsi" diff --check
 
 dockerfile=$repo_root/build/Dockerfile.arm64
 image=${PROOT_SPHAL_BUILD_IMAGE:-proot-sphal-build:$(git hash-object "$dockerfile")}
@@ -115,7 +119,7 @@ docker run --rm --platform linux/arm64 \
         make -C common DESTDIR=/work/stage install
         make -C hardware DESTDIR=/work/stage install
 
-        install -d "$prefix/bin" "$prefix/include" "$prefix/lib/vulkan"
+        install -d "$prefix/bin" "$prefix/include" "$prefix/lib/zenfox"
         cc -O2 -g0 -Wall -Wextra -Werror -fPIC -shared \
             -Wl,-soname,libproot-sphal.so.0 \
             -I/repo/include /repo/src/proot_sphal.c \
@@ -131,95 +135,158 @@ docker run --rm --platform linux/arm64 \
         install -m 0755 /repo/scripts/proot-sphal-run "$prefix/bin/"
         install -m 0755 /repo/scripts/proot-vulkan-x11-run "$prefix/bin/"
 
-        cmake -S /work/src/vulkan_headers -B /work/build/vulkan-headers -G Ninja \
+        cmake -S /work/src/spirv_cross -B /work/build/spirv-cross -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/work/vulkan-headers-install
-        cmake --build /work/build/vulkan-headers --parallel "$(nproc)"
-        cmake --install /work/build/vulkan-headers
+            -DCMAKE_INSTALL_PREFIX=/work/spirv-cross-install \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DSPIRV_CROSS_CLI=OFF \
+            -DSPIRV_CROSS_ENABLE_TESTS=OFF \
+            -DSPIRV_CROSS_SHARED=OFF \
+            -DSPIRV_CROSS_STATIC=ON
+        cmake --build /work/build/spirv-cross --parallel "$(nproc)"
+        cmake --install /work/build/spirv-cross
 
-        cmake -S /work/src/vulkan_loader -B /work/build/vulkan-loader -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/opt/proot-sphal \
-            -DCMAKE_INSTALL_LIBDIR=lib/vulkan \
-            -DVULKAN_HEADERS_INSTALL_DIR=/work/vulkan-headers-install \
-            -DBUILD_TESTS=OFF \
-            -DBUILD_WSI_XCB_SUPPORT=ON \
-            -DBUILD_WSI_XLIB_SUPPORT=ON \
-            -DBUILD_WSI_WAYLAND_SUPPORT=OFF
-        cmake --build /work/build/vulkan-loader --parallel "$(nproc)"
-        DESTDIR=/work/stage cmake --install /work/build/vulkan-loader
+        CFLAGS="-O2 -g0 -Wall -fPIC -ffile-prefix-map=/work=. -D_LARGEFILE64_SOURCE -include /work/src/android_headers/android/log.h -I/work/src/vulkan_headers/include -I/work/src/android_headers -I/work/spirv-cross-install/include" \
+        CXXFLAGS="-O2 -g0 -Wall -fPIC -ffile-prefix-map=/work=. -D_LARGEFILE64_SOURCE -include /work/src/android_headers/android/log.h -I/work/src/vulkan_headers/include -I/work/src/android_headers -I/work/spirv-cross-install/include" \
+        LDFLAGS="-L/work/spirv-cross-install/lib -Wl,-z,noexecstack" \
+            make -C /work/src/mali_termux_wsi -j"$(nproc)" \
+                GLIBC=1 TARGET=aarch64-linux-gnu PREFIX=/usr \
+                SCANNER=/usr/bin/wayland-scanner \
+                vulkan gbm gles gles1 egl gl glu glut glfw cl
 
-        loader_symbols=$(nm -D --defined-only "$prefix/lib/vulkan/libvulkan.so.1" |
+        zenfox=$prefix/lib/zenfox
+        install -m 0755 /work/src/mali_termux_wsi/build/libvulkan.so.1 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libgbm.so.1 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libGLESv2.so.2 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libGLESv1_CM.so.1 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libEGL.so.1 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libGL.so.1 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libGLU.so.1 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libglut.so.3 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libglfw.so.3 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libOpenCL.so.1 "$zenfox/"
+
+        ln -s libvulkan.so.1 "$zenfox/libvulkan.so"
+        ln -s libgbm.so.1 "$zenfox/libgbm.so"
+        ln -s libGLESv2.so.2 "$zenfox/libGLESv2.so"
+        ln -s libGLESv2.so.2 "$zenfox/libGLESv3.so"
+        ln -s libGLESv2.so.2 "$zenfox/libGLESv3.so.3"
+        ln -s libGLESv1_CM.so.1 "$zenfox/libGLESv1_CM.so"
+        ln -s libEGL.so.1 "$zenfox/libEGL.so"
+        ln -s libGL.so.1 "$zenfox/libGL.so"
+        ln -s libGL.so.1 "$zenfox/libGLX.so"
+        ln -s libGL.so.1 "$zenfox/libGLX.so.0"
+        ln -s libGLU.so.1 "$zenfox/libGLU.so"
+        ln -s libglut.so.3 "$zenfox/libglut.so"
+        ln -s libglfw.so.3 "$zenfox/libglfw.so"
+        ln -s libOpenCL.so.1 "$zenfox/libOpenCL.so"
+
+        loader_symbols=$(nm -D --defined-only "$zenfox/libvulkan.so.1" |
             awk "{ print \$3 }" | sed "s/@.*//")
-        for symbol in vkCreateXcbSurfaceKHR vkCreateXlibSurfaceKHR; do
+        for symbol in vkCreateInstance vkGetInstanceProcAddr vkCreateXcbSurfaceKHR; do
             if ! grep -Fxq "$symbol" <<<"$loader_symbols"; then
-                printf "build: Vulkan Loader is missing %s\n" "$symbol" >&2
+                printf "build: ZenFox loader is missing %s\n" "$symbol" >&2
                 exit 1
             fi
         done
 
-        cc -std=c11 -O2 -g0 -fPIC -shared -ffile-prefix-map=/work=. \
-            -I/work/src/sysvk/include \
-            -I/work/src/vulkan_headers/include \
-            -I/work/src/android_headers \
-            -I/work/src/libhybris/hybris/include \
-            /work/src/sysvk/sysvk.c \
-            -L"$prefix/lib" -Wl,--no-as-needed -lhardware -lhybris-common \
-            -Wl,-rpath,'\''$ORIGIN/..'\'' -Wl,-z,noexecstack -pthread -ldl \
-            -o "$prefix/lib/vulkan/libsysvk.so"
-
-        cc -std=c11 -O2 -g0 -fPIC -shared -ffile-prefix-map=/work=. \
-            -I/work/src/android_headers \
-            -I/work/src/libhybris/hybris/include \
-            /repo/bridge/ahb-wrapper.c \
-            -L"$prefix/lib" -Wl,--no-as-needed -lhybris-common \
-            -Wl,-rpath,'\''$ORIGIN/..'\'' -Wl,-z,noexecstack -pthread -ldl \
-            -o "$prefix/lib/vulkan/libahb-wrapper.so"
-
-        headers=/work/src/wsi_headers/include
-        cmake -S /work/src/xmem_wsi -B /work/build/wsi -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/opt/proot-sphal \
-            -DVULKAN_CXX_INCLUDE="$headers" \
-            -DANDROID_HEADERS_INCLUDE_DIR=/work/src/android_headers \
-            -DBUILD_WSI_HEADLESS=ON \
-            -DBUILD_WSI_X11=ON \
-            -DBUILD_WSI_WAYLAND=OFF \
-            -DBUILD_WSI_DISPLAY=OFF \
-            -DBUILD_WSI_DISPLAY_SUPPORT_FORMAT_MODIFIERS=ON \
-            -DBUILD_WSI_IMAGE_COMPRESSION_CONTROL_SWAPCHAIN=OFF \
-            -DVULKAN_WSI_LAYER_EXPERIMENTAL=OFF \
-            -DENABLE_INSTRUMENTATION=OFF
-        cmake --build /work/build/wsi --parallel "$(nproc)"
-        DESTDIR=/work/wsi-stage cmake --install /work/build/wsi
-
-        source_dir=/work/wsi-stage/opt/proot-sphal/share/vulkan/implicit_layer.d
-        target_dir=$prefix/share/vulkan/explicit_layer.d
-        install -d "$target_dir"
-        install -m 0755 \
-            "$source_dir/libVkLayer_window_system_integration.so" \
-            "$target_dir/libVkLayer_window_system_integration.so"
-        install -m 0644 \
-            "$source_dir/VkLayer_window_system_integration.json" \
-            "$target_dir/VkLayer_window_system_integration.json"
-
-        install -d "$prefix/share/vulkan/icd.d"
-        install -m 0644 /repo/bridge/sysvk.json \
-            "$prefix/share/vulkan/icd.d/sysvk.json"
+        install -d "$prefix/share/doc/proot-sphal" \
+            "$prefix/share/licenses/proot-sphal/libhybris"
+        install -m 0644 /repo/THIRD_PARTY_NOTICES.md \
+            "$prefix/share/doc/proot-sphal/THIRD_PARTY_NOTICES.md"
+        install -m 0644 /repo/build/source-lock.json \
+            "$prefix/share/doc/proot-sphal/source-lock.json"
+        install -m 0644 /repo/LICENSE \
+            "$prefix/share/licenses/proot-sphal/proot-sphal.LICENSE"
+        install -m 0644 /work/src/mali_termux_wsi/LICENSE \
+            "$prefix/share/licenses/proot-sphal/Mali_Termux-WSI.LICENSE"
+        install -m 0644 /work/src/vulkan_headers/LICENSE.md \
+            "$prefix/share/licenses/proot-sphal/Vulkan-Headers.LICENSE"
+        install -m 0644 /work/src/mali_termux_wsi/src/libtess2/LICENSE.txt \
+            "$prefix/share/licenses/proot-sphal/libtess2.LICENSE"
+        install -m 0644 /work/src/mali_termux_wsi/src/bcdec/LICENSE \
+            "$prefix/share/licenses/proot-sphal/bcdec.LICENSE"
+        install -m 0644 /work/src/mali_termux_wsi/src/glfw/LICENSE.md \
+            "$prefix/share/licenses/proot-sphal/GLFW.LICENSE"
+        install -m 0644 /work/src/spirv_cross/LICENSE \
+            "$prefix/share/licenses/proot-sphal/SPIRV-Cross.LICENSE"
+        install -m 0644 /work/src/libhybris/LICENSE.* \
+            "$prefix/share/licenses/proot-sphal/libhybris/"
 
         install -d "$prefix/libexec"
         cc -std=c11 -O2 -g0 -ffile-prefix-map=/work=. \
             -I/work/src/vulkan_headers/include \
             /repo/probes/vulkan-thread-lifecycle.c \
-            -L"$prefix/lib/vulkan" -lvulkan -ldl -pthread \
-            -Wl,-rpath,'\''$ORIGIN/../lib/vulkan'\'' -Wl,-z,noexecstack \
+            -L"$zenfox" -lvulkan -ldl -pthread \
+            -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
             -o "$prefix/libexec/vulkan-thread-lifecycle"
         cc -std=c11 -O2 -g0 -ffile-prefix-map=/work=. \
             -I/work/src/vulkan_headers/include \
             /repo/probes/vulkan-xcb-present.c \
-            -L"$prefix/lib/vulkan" -lvulkan -lxcb \
-            -Wl,-rpath,'\''$ORIGIN/../lib/vulkan'\'' -Wl,-z,noexecstack \
+            -L"$zenfox" -lvulkan -lxcb \
+            -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
             -o "$prefix/libexec/vulkan-xcb-present"
+        cc -std=c11 -O2 -g0 -Wall -Wextra -Werror -ffile-prefix-map=/work=. \
+            /repo/probes/opencl-baseline.c \
+            -L"$zenfox" -lOpenCL -ldl -pthread \
+            -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
+            -o "$prefix/libexec/opencl-baseline"
+
+        cc -std=c11 -O2 -g0 -Wall -Wextra -Werror \
+            -DCL_SHIM_TEST -DSHIM_GLIBC \
+            -I/work/src/mali_termux_wsi/API/CL/Include \
+            -I/work/src/mali_termux_wsi/API/EGL/Include \
+            -I/work/src/mali_termux_wsi/API/Vulkan/Include \
+            /work/src/mali_termux_wsi/API/CL/Scripts/libOpenCL_shim.c \
+            /repo/probes/opencl-resolver-contract.c \
+            -ldl -o /work/opencl-resolver-contract
+        /work/opencl-resolver-contract
+
+        declare -A sonames=(
+            [libvulkan.so.1]=libvulkan.so.1
+            [libgbm.so.1]=libgbm.so.1
+            [libGLESv2.so.2]=libGLESv2.so.2
+            [libGLESv1_CM.so.1]=libGLESv1_CM.so.1
+            [libEGL.so.1]=libEGL.so.1
+            [libGL.so.1]=libGL.so.1
+            [libGLU.so.1]=libGLU.so.1
+            [libglut.so.3]=libglut.so.3
+            [libglfw.so.3]=libglfw.so.3
+            [libOpenCL.so.1]=libOpenCL.so.1
+        )
+        for file in "${!sonames[@]}"; do
+            elf=$zenfox/$file
+            readelf -h "$elf" | grep -Eq "Machine:.*AArch64"
+            readelf -dW "$elf" | grep -Fq "Library soname: [${sonames[$file]}]"
+            ! readelf -dW "$elf" | grep -Fq "Shared library: [libnativewindow.so]"
+        done
+
+        diff -u \
+            <(sed -n "s/^X(\(cl[A-Za-z0-9_]*\))$/\1/p" \
+                /work/src/mali_termux_wsi/API/CL/Include/cl_list.h | sort) \
+            <(nm -D --defined-only --with-symbol-versions \
+                "$zenfox/libOpenCL.so.1" | \
+                awk "\$3 ~ /^cl/ { sub(/@@OPENCL_1.0$/, \"\", \$3); print \$3 }" | sort)
+        opencl_count=$(nm -D --defined-only --with-symbol-versions \
+            "$zenfox/libOpenCL.so.1" | awk "\$3 ~ /^cl/ { print \$3 }" | wc -l)
+        [[ $opencl_count -eq 66 ]]
+        ! nm -D --defined-only --with-symbol-versions \
+            "$zenfox/libOpenCL.so.1" | awk "\$3 ~ /^cl/ { print \$3 }" | \
+            grep -Ev "@@OPENCL_1.0$"
+
+        for forbidden in libdrm.so libdrm.so.2 ahb_drv_video.so; do
+            [[ ! -e $zenfox/$forbidden ]] || {
+                printf "forbidden experimental artifact staged: %s\n" "$forbidden" >&2
+                exit 1
+            }
+        done
+        while IFS= read -r -d "" link; do
+            target=$(readlink "$link")
+            [[ $target != /* && $target != */* ]] || {
+                printf "non-relative ZenFox symlink: %s -> %s\n" "$link" "$target" >&2
+                exit 1
+            }
+        done < <(find "$zenfox" -type l -print0)
 
         while IFS= read -r -d "" candidate; do
             readelf -h "$candidate" >/dev/null 2>&1 || continue
@@ -228,7 +295,7 @@ docker run --rm --platform linux/arm64 \
                 [[ $line =~ \((RPATH|RUNPATH)\).*\[(.*)\] ]] || continue
                 path=${BASH_REMATCH[2]}
                 case "$path" in
-                    ""|'\''$ORIGIN/..'\''|'\''$ORIGIN/../lib/vulkan'\'') ;;
+                    ""|'\''$ORIGIN/..'\''|'\''$ORIGIN/../lib/zenfox'\'') ;;
                     *) printf "non-relocatable runtime path in %s: %s\n" \
                            "$candidate" "$path" >&2; exit 1 ;;
                 esac
@@ -242,14 +309,25 @@ python3 "$repo_root/packaging/verify_libhybris.py" \
 for required in \
     bin/proot-sphal-run \
     bin/proot-vulkan-x11-run \
-    lib/vulkan/libahb-wrapper.so \
-    lib/vulkan/libsysvk.so \
-    lib/vulkan/libvulkan.so.1 \
+    lib/zenfox/libvulkan.so \
+    lib/zenfox/libvulkan.so.1 \
+    lib/zenfox/libgbm.so.1 \
+    lib/zenfox/libGLESv2.so.2 \
+    lib/zenfox/libGLESv1_CM.so.1 \
+    lib/zenfox/libEGL.so.1 \
+    lib/zenfox/libGL.so.1 \
+    lib/zenfox/libGLU.so.1 \
+    lib/zenfox/libglut.so.3 \
+    lib/zenfox/libglfw.so.3 \
+    lib/zenfox/libOpenCL.so.1 \
     libexec/vulkan-thread-lifecycle \
     libexec/vulkan-xcb-present \
-    share/vulkan/icd.d/sysvk.json \
-    share/vulkan/explicit_layer.d/libVkLayer_window_system_integration.so \
-    share/vulkan/explicit_layer.d/VkLayer_window_system_integration.json; do
+    libexec/opencl-baseline \
+    share/doc/proot-sphal/THIRD_PARTY_NOTICES.md \
+    share/doc/proot-sphal/source-lock.json \
+    share/licenses/proot-sphal/proot-sphal.LICENSE \
+    share/licenses/proot-sphal/Mali_Termux-WSI.LICENSE \
+    share/licenses/proot-sphal/Vulkan-Headers.LICENSE; do
     [[ -e $output/stage/opt/proot-sphal/$required ]] || {
         printf 'build: missing output: %s\n' "$required" >&2
         exit 3

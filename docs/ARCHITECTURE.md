@@ -1,40 +1,63 @@
-# Rootless vendor Vulkan architecture
+# Unified rootless Mali architecture
 
 ```text
-Linux Vulkan application
-  -> pinned Khronos Vulkan Loader (XCB/Xlib enabled)
-  -> patched xMeM AHardwareBuffer X11 WSI layer
-  -> patched sysvk ICD
+Linux EGL / GLES / GL / GLU / GLUT / GLFW / GBM / OpenCL / Vulkan application
+  -> /opt/proot-sphal/bin/proot-sphal-run
+  -> private /opt/proot-sphal/lib/zenfox libraries
   -> patched libhybris embedded Android linker and isolated Bionic TLS
-  -> Android vendor Vulkan HAL
-  -> AHardwareBuffer + sync-file private DRI3 transport
-  -> paired Termux:X11/Lorie GPU-copy Present path
-  -> Android Surface
+  -> qualified /vendor/lib64/egl/libGLES_mali.so profile
+  -> optional explicit Android Vulkan HAL through MALI_ICD_LIB
+  -> AHardwareBuffer / XCB / Wayland transport as selected by the API
 ```
 
-No Mesa, Zink, Panfrost, DRM render node, root access, or proprietary binary is
-part of this package. Vendor libraries are loaded from the running Android
-system and remain subject to SELinux and device permissions.
+The launcher prepends the private ZenFox and libhybris directories only for its
+child process. The package has one runtime implementation plus the deprecated
+Vulkan compatibility forwarding entry point; it does not set `DISPLAY` or
+replace the guest's system libraries. Vendor libraries are loaded from the
+running Android system and remain subject to SELinux and device permissions.
 
-## Why each layer exists
+No Mesa, Zink, Panfrost, fake DRM/KMS interposer, DRI/VA driver, root access,
+patched display server, or proprietary binary is part of the artifact. The
+draft fake-DRM source patches remain development material and are not applied
+by the production build.
 
+## Layer responsibilities
+
+- **ZenFox private libraries** export the glibc API ABIs. Generated Wayland
+  protocols are linked into the relevant libraries and are not installed as a
+  separate runtime interface.
 - **libhybris** loads the Bionic vendor graph from glibc without writing vendor
   TLS state into glibc's thread-control block.
-- **sysvk** exposes a Vulkan ICD and selects a validated absolute HAL path.
-- **AHardwareBuffer wrapper** resolves the narrow native-window allocation and
-  Unix-socket transport API through the embedded Android linker.
-- **xMeM WSI** turns XCB/Xlib swapchains into AHardwareBuffer-backed images and
-  negotiates the private transport with the server.
-- **Termux:X11 patches** import those buffers, honor acquire fences, copy using
-  Android GLES, and delay Present idle notification until the copy is safe.
+- **Android Mali GLES SPHAL** is qualified at the exact
+  `/vendor/lib64/egl/libGLES_mali.so` path. The current EGL/GLES/GL ZenFox
+  sources still hardcode that path; only the OpenCL shim follows the launcher's
+  `HYBRIS_TLS_PRELOAD` value. Alternate paths are not interchangeable without a
+  source change and requalification.
+- **Android Vulkan HAL** is selected independently by `MALI_ICD_LIB` when the
+  process loads ZenFox `libvulkan.so.1`.
+- **stock Termux:X11** receives those images through standard DRI3; there is no
+  project-private client/server protocol to keep in sync.
 
-The xMeM and Termux:X11 patch sets are one protocol. Do not ship one side
-without the other. FIFO is the qualified presentation mode; producer FPS is
-not proof of physical scanout cadence.
+The GIPA patch checks that the named function pointer and returned
+`vkCreateInstance` pointer are executable, non-writable mappings from the same
+non-deleted `/vendor` or `/odm` pathname. This catches ABI/layout mistakes; it
+is not a security boundary against a compromised vendor process image.
+
+ZenFox's dispatch state is process-global and documented upstream as one
+instance and one device per process. Do not infer concurrent independent
+instance support from successful serial create/destroy cycles.
+
+The OpenCL library is a direct, provider-qualified OpenCL 1.0 core-compute
+baseline, not a multi-vendor ICD loader. It intentionally fails before `main`
+when the selected provider lacks a required baseline symbol.
+
+Each row in the qualification matrix is a separate target process. Mixed
+EGL/GLES/GL/GBM/OpenCL/Vulkan loading and cross-API object interoperability are
+not qualified by successful standalone targets.
 
 ## Source ownership
 
 All external revisions are pinned in `build/source-lock.json`. Reviewable
-changes live under `patches/`. The build fetches clean upstream trees and
-fails if a patch no longer applies. Proprietary Android libraries must never be
+changes live under `patches/`. The build fetches clean upstream trees and fails
+if a patch no longer applies. Proprietary Android libraries must never be
 committed or redistributed.

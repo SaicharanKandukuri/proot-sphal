@@ -1,106 +1,65 @@
-# Vulkan on Termux:X11
+# Vulkan on stock Termux:X11
 
-Canonical source for running Android vendor Vulkan from an AArch64 glibc PRoot
-guest and presenting it through a paired Termux:X11 server.
+This project builds ZenFox's pinned `Mali_Termux-WSI` source as part of one
+AArch64 glibc graphics/compute package. Its `libvulkan.so.1` talks to the
+Android Vulkan HAL through libhybris and provides XCB presentation through
+AHardwareBuffer and standard DRI3. It targets stock Termux:X11; no private
+server protocol, patched APK, sysvk ICD, Khronos loader, or external WSI layer
+is used.
 
-It contains the complete reproducible path: patched libhybris, sysvk, the
-AHardwareBuffer wrapper, patched xMeM X11 WSI, paired Termux:X11 protocol
-patches, launchers, probes, and qualification notes. Proprietary vendor
-libraries are never bundled.
+Proprietary vendor libraries are loaded from the running Android system and
+are never included in the package.
 
-The initial SPHAL/Vulkan/X11 reference implementation was contributed by
-[ZenFox3](https://github.com/ZenFox3). See [third-party notices](../THIRD_PARTY_NOTICES.md)
-for upstream and adapted-work attribution.
+## Prebuilt guest runtime
 
-## Prebuilt test stack
+The **Artifacts** workflow publishes `proot-sphal-aarch64.tar.xz` and its
+`SHA256SUMS`. It contains the guest runtime under `/opt/proot-sphal`, including
+the ZenFox MIT license and this project's third-party notice.
 
-The **Artifacts** workflow publishes a protocol-matched test stack from
-successful `main` source builds and manual runs:
-
-- `proot-sphal-aarch64.tar.xz`: guest runtime installed at `/opt/proot-sphal`.
-- `termux-x11-proot-sphal-debug.apk`: patched display server, signed with the
-  public Termux:X11 debug key and intended only for testing.
-- `termux-x11-nightly-*-all.deb`: matching Termux companion command package.
-- `termux-x11-nightly-*-any.pkg.tar.xz`: the same companion for pacman Termux.
-
-Open the latest successful [Artifacts workflow](https://github.com/SaicharanKandukuri/proot-sphal/actions/workflows/artifacts.yml),
-download both artifact archives, and verify each adjacent `SHA256SUMS` file.
-On a computer with ADB, install the Android app and copy the matching companion
-and guest archive into Termux's external-files directory:
+Install stock Termux:X11 and start a PRoot guest with the shared X socket:
 
 ```sh
-adb install -r termux-x11-proot-sphal-debug.apk
-adb push termux-x11-nightly-*-all.deb \
-  /sdcard/Android/data/com.termux/files/
-adb push proot-sphal-aarch64.tar.xz \
-  /sdcard/Android/data/com.termux/files/
-```
-
-Then, in Termux, install the companion from the same workflow run. The explicit
-downgrade permission is necessary when a newer upstream nightly is installed:
-
-```sh
-apt install -y --allow-downgrades \
-  /sdcard/Android/data/com.termux/files/termux-x11-nightly-*-all.deb
-cp /sdcard/Android/data/com.termux/files/proot-sphal-aarch64.tar.xz "$HOME/"
-```
-
-The APK and companion package must come from the same workflow run. uDroid's
-embedded display server needs the same patches but does not use this standalone
-APK.
-
-### Termux PRoot-Distro smoke test
-
-The following sequence was validated on a Pixel 6a with Android 17 and a clean
-Ubuntu PRoot-Distro container. Start the patched server, then share Termux's
-temporary directory and home directory with the guest:
-
-```sh
+pkg install -y x11-repo
+pkg install -y proot-distro termux-x11-nightly
+cp /sdcard/Download/proot-sphal-aarch64.tar.xz "$HOME/"
 termux-x11 :0 &
-proot-distro login --shared-tmp \
-  --bind "$HOME:/mnt/termux-home" ubuntu
+am start -n com.termux.x11/com.termux.x11.MainActivity
+proot-distro login --shared-tmp --bind "$HOME:/mnt/termux-home" ubuntu
 ```
 
-Inside the Ubuntu guest, install the WSI runtime dependencies, extract the
-runtime, and run the packaged presentation gate:
+Inside the guest, install runtime dependencies and extract the artifact into a
+separate candidate root. This does not replace an existing `/opt/proot-sphal`:
 
 ```sh
 apt-get update
-apt-get install -y \
-  libxcb1 libxcb-present0 libxcb-dri3-0 libxcb-sync1 libx11-xcb1 libstdc++6
-tar -xJf /mnt/termux-home/proot-sphal-aarch64.tar.xz -C /
-
-DISPLAY=:0 /opt/proot-sphal/bin/proot-vulkan-x11-run \
-  /vendor/lib64/hw/vulkan.mali.so \
-  /opt/proot-sphal/libexec/vulkan-xcb-present --frames 120
+apt-get install -y libstdc++6 libx11-6 libxcb1 libxcb-dri3-0 libxcb-present0 \
+  libxcb-randr0 libxcb-shm0 libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 \
+  libwayland-client0 libwayland-server0 vulkan-tools vkmark
+candidate=/opt/proot-sphal-candidate
+test ! -e "$candidate"
+mkdir -p "$candidate"
+tar -xJf /mnt/termux-home/proot-sphal-aarch64.tar.xz \
+  -C "$candidate" --strip-components=2 opt/proot-sphal
 ```
-
-A passing run ends with `PASS stage=present` and `PASS stage=clean-exit`.
-The HAL filename is device-specific; select the Vulkan module present under
-`/vendor/lib64/hw/` rather than assuming `vulkan.mali.so` on every device.
 
 ## Build
 
-Docker with ARM64 emulation or an ARM64 Docker host is required.
+Docker with ARM64 emulation or an ARM64 Docker host is required:
 
 ```sh
 ./scripts/build.sh out
 ```
 
-The package is staged at `out/stage/opt/proot-sphal`. Every external source is
-fetched at the exact revision in `build/source-lock.json`; the build fails if
-any patch no longer applies or a required artifact is missing.
-
-For source-only checks of the reusable loader API:
-
-```sh
-make check
-```
+The build fetches the exact revisions in `build/source-lock.json`, applies the
+libhybris and the qualified Mali_Termux-WSI patches, builds the explicit target
+set with `GLIBC=1`, Android 30 headers, the pinned Vulkan-Headers overlay, and
+statically linked pinned SPIRV-Cross, then stages the package at
+`out/stage/opt/proot-sphal`. Fake DRM and DRI targets are deliberately omitted.
 
 ## PRoot mounts
 
-The guest needs Android's runtime/vendor trees, Linux pseudo-filesystems, the
-X socket, and this package. The equivalent minimum is:
+The guest needs the matching Android partitions, pseudo-filesystems, X socket,
+and package:
 
 ```sh
 proot \
@@ -109,51 +68,72 @@ proot \
   -b /dev -b /proc -b /sys \
   -b /linkerconfig/ld.config.txt \
   -b X11_RUNTIME/.X11-unix:/tmp/.X11-unix \
-  -b "$PWD/out/stage/opt/proot-sphal:/opt/proot-sphal" \
+  -b "$PWD/out/stage/opt/proot-sphal:/opt/proot-sphal-candidate" \
   /bin/bash
 ```
 
-Use the normal SPHAL launcher to inspect any supported vendor module:
+## Run
+
+Use the qualified `/vendor/lib64/egl/libGLES_mali.so` preload profile and pass
+the readable Vulkan HAL for the current device through `MALI_ICD_LIB`. The
+unified launcher validates both paths and prepends the private ZenFox
+directory. It does not set or require `DISPLAY`; X11 commands must provide it
+themselves:
 
 ```sh
-/opt/proot-sphal/bin/proot-sphal-run \
-  /vendor/lib64/hw/vulkan.mali.so \
-  /opt/proot-sphal/bin/sphal-probe \
-  /vendor/lib64/hw/vulkan.mali.so HMI
+DISPLAY=:0 MALI_ICD_LIB=/vendor/lib64/hw/vulkan.mali.so \
+  /opt/proot-sphal-candidate/bin/proot-sphal-run \
+  /vendor/lib64/egl/libGLES_mali.so vulkaninfo --summary
 ```
 
-## Vulkan X11
+The HAL filename is device-specific; inspect `/vendor/lib64/hw/vulkan*` rather
+than assuming `vulkan.mali.so` exists.
 
-Start the paired patched Termux:X11 server, set `DISPLAY`, then run a Vulkan
-application through the complete stack:
+Run the visible XCB gate and a serial lifecycle gate:
 
 ```sh
-DISPLAY=:0 /opt/proot-sphal/bin/proot-vulkan-x11-run \
-  /vendor/lib64/hw/vulkan.mali.so \
-  vkmark --present-mode fifo
+DISPLAY=:0 MALI_ICD_LIB=/vendor/lib64/hw/vulkan.mali.so \
+  /opt/proot-sphal-candidate/bin/proot-sphal-run \
+  /vendor/lib64/egl/libGLES_mali.so \
+  /opt/proot-sphal-candidate/libexec/vulkan-xcb-present --frames 60
+
+MALI_ICD_LIB=/vendor/lib64/hw/vulkan.mali.so \
+  /opt/proot-sphal-candidate/bin/proot-sphal-run \
+  /vendor/lib64/egl/libGLES_mali.so \
+  /opt/proot-sphal-candidate/libexec/vulkan-thread-lifecycle 1 5
 ```
 
-Deterministic gates are packaged in `libexec`:
+Use fullscreen FIFO for qualified `vkmark` presentation:
 
 ```sh
-DISPLAY=:0 /opt/proot-sphal/bin/proot-vulkan-x11-run \
-  /vendor/lib64/hw/vulkan.mali.so \
-  /opt/proot-sphal/libexec/vulkan-thread-lifecycle 8 25
-
-DISPLAY=:0 /opt/proot-sphal/bin/proot-vulkan-x11-run \
-  /vendor/lib64/hw/vulkan.mali.so \
-  /opt/proot-sphal/libexec/vulkan-xcb-present --frames 60
+DISPLAY=:0 MALI_ICD_LIB=/vendor/lib64/hw/vulkan.mali.so \
+  /opt/proot-sphal-candidate/bin/proot-sphal-run \
+  /vendor/lib64/egl/libGLES_mali.so \
+  vkmark --fullscreen --winsys xcb --present-mode fifo
 ```
 
-Build or apply the server patches using [their pinned baseline and exact roots](../patches/termux-x11/README.md).
-See [the architecture](ARCHITECTURE.md) and [qualification gates](QUALIFICATION.md).
-The relationship to Android's platform Vulkan loader is documented in
-[the AOSP loader boundary](AOSP_LOADER_BOUNDARY.md).
+Immediate mode is useful only as an uncapped producer-throughput run:
+
+```sh
+DISPLAY=:0 VULKAN_NOVSYNC=1 \
+  MALI_ICD_LIB=/vendor/lib64/hw/vulkan.mali.so \
+  /opt/proot-sphal-candidate/bin/proot-sphal-run \
+  /vendor/lib64/egl/libGLES_mali.so \
+  vkmark --fullscreen --winsys xcb --present-mode immediate
+```
+
+Its reported rate is not physical display FPS.
 
 ## Boundaries
 
 - Rootless interop cannot bypass SELinux or inaccessible device nodes.
 - Vendor libraries must match the running Android system.
 - The current package targets Android Q or newer on AArch64.
-- FIFO is the qualified presentation mode; MAILBOX is not yet implemented.
+- ZenFox keeps one global instance/device dispatch context per process. Serial
+  lifecycle is tested; concurrent independent Vulkan lifecycles are not.
+- `proot-vulkan-x11-run` is retained only for compatibility with the old
+  positional-HAL command line and forwards to the unified launcher.
 - Do not redistribute proprietary Android vendor binaries.
+
+See [architecture](ARCHITECTURE.md), [qualification](QUALIFICATION.md), and the
+[AOSP loader boundary](AOSP_LOADER_BOUNDARY.md).
