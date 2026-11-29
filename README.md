@@ -1,158 +1,186 @@
 # proot-sphal
 
-Reproducible AArch64 glibc packaging for the qualified ZenFox Mali targets:
-Vulkan, GBM, GLES 1/2/3, EGL, desktop GL/GLX, GLU, GLUT, GLFW, and a direct
-OpenCL 1.0 baseline. The package uses one launcher and does not bundle Android
-vendor libraries, fake DRM/KMS, a DRI/VA driver, or a patched X server.
+Build and run ZenFox's Mali graphics shims inside an AArch64 Ubuntu PRoot guest
+with stock Termux:X11. This manual path uses the qualified
+`/vendor/lib64/egl/libGLES_mali.so` profile and exact source revisions. Other
+vendor layouts require source changes and new qualification.
 
-## Unified package
+It builds EGL, GLES, desktop GL/GLX, Vulkan, and a direct OpenCL 1.0 shim. It
+does not build the deferred fake-DRM/DRI work, patch Termux:X11, or copy
+proprietary vendor files.
 
-Build every production target from the pinned sources:
+## Termux
 
-```sh
-./scripts/build.sh out
-```
+Install the stock X11 package, create the Ubuntu guest if needed, start X11,
+and enter the guest. `proot-distro` supplies the Android partition mounts;
+`--shared-tmp` exposes the X socket.
 
-The result is staged below `out/stage/opt/proot-sphal`. All ZenFox libraries
-live in the private `lib/zenfox` directory; `proot-sphal-run` prepends that
-directory and the libhybris bridge without modifying the guest globally.
-
-The qualified Mali profile uses exactly
-`/vendor/lib64/egl/libGLES_mali.so`. EGL/GLES/GL currently retain this path in
-their ZenFox source; only OpenCL follows `HYBRIS_TLS_PRELOAD` dynamically. An
-alternate GLES provider path therefore requires a source change and new device
-qualification.
-
-```sh
-DISPLAY=:0 /opt/proot-sphal/bin/proot-sphal-run \
-  /vendor/lib64/egl/libGLES_mali.so glxinfo -B
-
-/opt/proot-sphal/bin/proot-sphal-run \
-  /vendor/lib64/egl/libGLES_mali.so your-opencl-1.0-program
-```
-
-Vulkan additionally needs the device's readable HAL in `MALI_ICD_LIB`:
-
-```sh
-DISPLAY=:0 MALI_ICD_LIB=/vendor/lib64/hw/vulkan.mali.so \
-  /opt/proot-sphal/bin/proot-sphal-run \
-  /vendor/lib64/egl/libGLES_mali.so vulkaninfo --summary
-```
-
-The Vulkan HAL path is device-specific. The launcher accepts only readable
-absolute `/vendor` or `/odm` providers. It does not set `DISPLAY`.
-
-Qualification covers separate target processes. Loading multiple ZenFox APIs
-into one process or sharing objects between APIs has not been qualified.
-
-## ZenFox OpenGL in proot-distro
-
-ARM64 Android with Mali, the [Termux:X11 Android app](https://github.com/termux/termux-x11/releases/tag/nightly), and Termux.
-
-### Termux — start X11 and enter Ubuntu
-
-```sh
+```bash
 pkg install -y x11-repo
 pkg install -y proot-distro termux-x11-nightly
-proot-distro install ubuntu:24.04 --name mali-test
-termux-x11 :0 &
-am start -n com.termux.x11/com.termux.x11.MainActivity
-proot-distro login --shared-tmp mali-test
+proot-distro install ubuntu
+termux-x11 :0
+proot-distro login --shared-tmp ubuntu
 ```
 
-### Ubuntu — build the WSI shims
+## Ubuntu: build, configure, and run
 
-```sh
-set -e
+The following block is intended for a clean Ubuntu guest. It checks the
+required device paths, installs build dependencies, fetches every pinned
+source, applies only the qualified patches, and runs GL/GLX plus the focused
+OpenCL probe. Vulkan runs automatically when the example HAL path is readable;
+otherwise the block prints the HAL candidates for you to select.
+
+```bash
+set -euo pipefail
+
+test -r /vendor/lib64/egl/libGLES_mali.so
+test -r /linkerconfig/ld.config.txt
+test -S /tmp/.X11-unix/X0
+
 apt-get update
-apt-get install -y ca-certificates git build-essential clang autoconf automake libtool \
-  pkg-config bison flex gettext libxcb-dri3-dev libxcb-present-dev libgl-dev \
-  libgles-dev libvulkan-dev libwayland-dev libwayland-egl-backend-dev \
-  wayland-protocols cmake ninja-build mesa-utils
-
-# Noble's packaged SPIRV-Cross lacks the C API used by this ZenFox revision.
-cd "$HOME"
-git clone https://github.com/KhronosGroup/SPIRV-Cross.git
-cd SPIRV-Cross
-git checkout --detach 78b75e2d99ccf038fd525ba1effad3ebe7b6aeb4
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX=/usr/local -DSPIRV_CROSS_SHARED=ON \
-  -DSPIRV_CROSS_STATIC=OFF -DSPIRV_CROSS_CLI=OFF -DSPIRV_CROSS_ENABLE_TESTS=OFF \
-  -DSPIRV_CROSS_ENABLE_HLSL=OFF -DSPIRV_CROSS_ENABLE_MSL=OFF \
-  -DSPIRV_CROSS_ENABLE_CPP=OFF -DSPIRV_CROSS_ENABLE_REFLECT=OFF
-cmake --build build -j2
-cmake --install build
-ldconfig
+apt-get install -y autoconf automake bison build-essential ca-certificates \
+  clang cmake flex gettext git libgl-dev libgles-dev libtool libvulkan-dev \
+  libwayland-bin libwayland-dev libwayland-egl-backend-dev \
+  libxcb-dri3-dev libxcb-present-dev libxcb-shm0-dev mesa-utils ninja-build \
+  ocl-icd-opencl-dev pkg-config vulkan-tools wayland-protocols vkmark
 
 cd "$HOME"
 git clone https://github.com/SaicharanKandukuri/proot-sphal.git
-git clone https://github.com/ZenFox3/Mali_Termux-WSI.git
-cd Mali_Termux-WSI
-git checkout --detach 709d2e2d0b334aa4f97fb1a93b9d3fad30eaed89
-for patch in \
-  "$HOME"/proot-sphal/patches/mali-termux-wsi/000{1..8}-*.patch \
-  "$HOME"/proot-sphal/patches/mali-termux-wsi/0012-*.patch; do
-  git apply "$patch"
-done
-make -j2 GLIBC=1 TARGET=aarch64-linux-gnu PREFIX=/usr \
-  SCANNER=/usr/bin/wayland-scanner BUILD=build-guest \
-  SPV_LIBS='-L/usr/local/lib -Wl,-rpath,/usr/local/lib -lspirv-cross-c-shared' \
-  egl gles gl
-```
 
-### Ubuntu — build libhybris
-
-```sh
-cd "$HOME"
 git clone https://github.com/Linux-on-droid/android-headers-30.git
-git -C android-headers-30 checkout --detach a6261c5cce8e945868b68318e867e382dea4bffd
+git -C android-headers-30 checkout --detach \
+  a6261c5cce8e945868b68318e867e382dea4bffd
+
 git clone https://github.com/libhybris/libhybris.git
-cd libhybris
-git checkout --detach 7079712a42ea2754adf747e70c6cc75764c8596e
-git apply "$HOME"/proot-sphal/patches/libhybris/*.patch
+git -C libhybris checkout --detach \
+  7079712a42ea2754adf747e70c6cc75764c8596e
+
+git clone https://github.com/KhronosGroup/Vulkan-Headers.git
+git -C Vulkan-Headers checkout --detach \
+  d277a0a3cda9c682708c93279f0c72cd6b0ae3f3
+
+git clone https://github.com/KhronosGroup/SPIRV-Cross.git
+git -C SPIRV-Cross checkout --detach \
+  78b75e2d99ccf038fd525ba1effad3ebe7b6aeb4
+
+git clone https://github.com/ZenFox3/Mali_Termux-WSI.git
+git -C Mali_Termux-WSI checkout --detach \
+  709d2e2d0b334aa4f97fb1a93b9d3fad30eaed89
+
+# ZenFox GL needs this pinned SPIRV-Cross C API and its static libraries.
+spv="$HOME/.local/spirv-cross"
+cmake -S "$HOME/SPIRV-Cross" -B "$HOME/SPIRV-Cross/build-proot" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$spv" \
+  -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+  -DSPIRV_CROSS_CLI=OFF \
+  -DSPIRV_CROSS_ENABLE_TESTS=OFF \
+  -DSPIRV_CROSS_SHARED=OFF \
+  -DSPIRV_CROSS_STATIC=ON
+cmake --build "$HOME/SPIRV-Cross/build-proot" --parallel 2
+cmake --install "$HOME/SPIRV-Cross/build-proot"
+
+# Build libhybris with the qualified bridge patches.
+repo="$HOME/proot-sphal"
+cd "$HOME/libhybris"
+for patch in \
+  0001-complete-locale-and-ui-compatibility.patch \
+  0002-support-relocatable-runtime-linking.patch \
+  0003-isolate-android-q-tls-in-static-reserve.patch \
+  0004-redirect-raw-bionic-thread-pointer-reads.patch; do
+  git apply --check "$repo/patches/libhybris/$patch"
+  git apply "$repo/patches/libhybris/$patch"
+done
+git diff --check
+
 cd hybris
-./autogen.sh --prefix=/opt/proot-sphal --libdir=/opt/proot-sphal/lib \
-  --with-android-headers="$HOME/android-headers-30" --enable-arch=arm64 \
-  --enable-mali-quirks --enable-property-cache --enable-experimental \
-  --enable-relocatable-runtime --disable-debug
+./autogen.sh
+android_libs=/system/lib64:/system_ext/lib64:/product/lib64
+android_libs+=:/vendor/lib64:/vendor/lib64/egl:/vendor/lib64/hw
+android_libs+=:/odm/lib64:/apex/com.android.runtime/lib64/bionic
+./configure \
+  --prefix=/opt/proot-sphal \
+  --libdir=/opt/proot-sphal/lib \
+  --with-android-headers="$HOME/android-headers-30" \
+  --with-default-hybris-ld-library-path="$android_libs" \
+  --enable-arch=arm64 \
+  --enable-mali-quirks \
+  --enable-property-cache \
+  --enable-experimental \
+  --enable-relocatable-runtime \
+  --disable-debug
 make -C common -j2
+make -C hardware -j2
 make -C common install
-install -Dm755 "$HOME/proot-sphal/scripts/proot-sphal-run" /opt/proot-sphal/bin/proot-sphal-run
-```
+make -C hardware install
 
-### Ubuntu — run on display :0
+# Apply the qualified ZenFox allowlist. Do not apply deferred patches 0009-0011.
+cd "$HOME/Mali_Termux-WSI"
+for patch in \
+  0001-build-gl-shims-for-glibc.patch \
+  0002-match-fallback-pixmap-depth-to-window.patch \
+  0003-include-stdio-for-wayland-server.patch \
+  0004-use-standard-vulkan-gipa-field.patch \
+  0005-fix-glfw-default-context-and-header-path.patch \
+  0006-reset-native-display-cache-after-terminate.patch \
+  0007-version-gles-library-sonames.patch \
+  0008-port-gbm-ahb-to-glibc-hybris.patch \
+  0012-port-opencl-baseline-to-glibc.patch; do
+  git apply --check "$repo/patches/mali-termux-wsi/$patch"
+  git apply "$repo/patches/mali-termux-wsi/$patch"
+done
+git diff --check
 
-```sh
+common_flags="-O2 -g0 -Wall -fPIC -D_LARGEFILE64_SOURCE"
+common_flags+=" -include $HOME/android-headers-30/android/log.h"
+common_flags+=" -I$HOME/Vulkan-Headers/include"
+common_flags+=" -I$HOME/android-headers-30 -I$spv/include"
+CFLAGS="$common_flags" CXXFLAGS="$common_flags" \
+LDFLAGS="-L$spv/lib -Wl,-z,noexecstack" \
+  make -j2 GLIBC=1 TARGET=aarch64-linux-gnu PREFIX=/usr \
+    SCANNER=/usr/bin/wayland-scanner BUILD=build-guest \
+    vulkan gles egl gl cl
+
+# Keep the manual build in place and point the launcher at it.
+out="$HOME/Mali_Termux-WSI/build-guest"
+sphal=/vendor/lib64/egl/libGLES_mali.so
+install -Dm755 "$repo/scripts/proot-sphal-run" \
+  /opt/proot-sphal/bin/proot-sphal-run
+cc -std=c11 -O2 "$repo/probes/opencl-baseline.c" \
+  -L"$out" -lOpenCL -ldl -pthread -o "$HOME/opencl-baseline"
+
 run_mali() {
-  DISPLAY=:0 LD_LIBRARY_PATH="$HOME/Mali_Termux-WSI/build-guest" \
-    /opt/proot-sphal/bin/proot-sphal-run /vendor/lib64/egl/libGLES_mali.so "$@"
+  LD_LIBRARY_PATH="$out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    /opt/proot-sphal/bin/proot-sphal-run "$sphal" "$@"
 }
-test -r /vendor/lib64/egl/libGLES_mali.so
-run_mali glxinfo -B
-run_mali glxgears -info
+
+DISPLAY=:0 run_mali glxinfo -B
+OPENCL_SHIM_EXPECTED="$out/libOpenCL.so.1" \
+  run_mali "$HOME/opencl-baseline"
+
+# Vulkan HAL names vary. Replace this value if the file is not readable.
+find /vendor/lib64/hw /odm/lib64/hw -maxdepth 1 -name 'vulkan*.so' -print \
+  2>/dev/null || true
+vulkan_hal=/vendor/lib64/hw/vulkan.mali.so
+if test -r "$vulkan_hal"; then
+  DISPLAY=:0 MALI_ICD_LIB="$vulkan_hal" \
+    run_mali vulkaninfo --summary
+  DISPLAY=:0 MALI_ICD_LIB="$vulkan_hal" \
+    run_mali vkmark --fullscreen --winsys xcb --present-mode fifo
+
+  # Optional uncapped producer throughput, not physical display FPS.
+  DISPLAY=:0 VULKAN_NOVSYNC=1 MALI_ICD_LIB="$vulkan_hal" \
+    run_mali vkmark --fullscreen --winsys xcb --present-mode immediate
+else
+  printf 'Set vulkan_hal to one of the paths listed above, then run Vulkan.\n'
+fi
+
+# Keep the blocking visible demo last.
+DISPLAY=:0 run_mali glxgears -fullscreen -info
 ```
 
-## Vulkan compatibility launcher
-
-`proot-vulkan-x11-run` remains as a deprecated forwarding shim for the old
-positional HAL contract. It forwards that HAL as both `MALI_ICD_LIB` and the
-legacy TLS preload provider. New commands should use the unified form above.
-
-```sh
-DISPLAY=:0 /opt/proot-sphal/bin/proot-vulkan-x11-run \
-  /vendor/lib64/hw/vulkan.mali.so vulkaninfo --summary
-
-DISPLAY=:0 /opt/proot-sphal/bin/proot-vulkan-x11-run \
-  /vendor/lib64/hw/vulkan.mali.so \
-  vkmark --fullscreen --winsys xcb --present-mode fifo
-
-DISPLAY=:0 VULKAN_NOVSYNC=1 /opt/proot-sphal/bin/proot-vulkan-x11-run \
-  /vendor/lib64/hw/vulkan.mali.so \
-  vkmark --fullscreen --winsys xcb --present-mode immediate
-```
-
-The HAL filename is device-specific. Immediate-mode `vkmark` reports producer
-throughput, not physical display FPS.
-
-[Architecture](docs/ARCHITECTURE.md) · [Qualification](docs/QUALIFICATION.md) ·
-[Vulkan details](docs/VULKAN.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Architecture](docs/ARCHITECTURE.md) ·
+[Qualification](docs/QUALIFICATION.md) ·
+[Vulkan and exhaustive build details](docs/VULKAN.md) ·
+[Third-party notices](THIRD_PARTY_NOTICES.md)
