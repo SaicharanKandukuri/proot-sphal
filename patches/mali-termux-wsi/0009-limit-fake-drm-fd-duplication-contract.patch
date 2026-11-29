@@ -1,0 +1,50 @@
+From: uDroid graphics runtime
+Subject: [PATCH] drm: limit fake fd duplication contract
+
+Do not interpose the variadic fcntl API process-wide.  The incomplete command
+classification can change unrelated descriptor operations, while the DRM
+backend itself already uses direct SYS_fcntl calls for dma-buf duplication.
+
+Keep explicit dup, dup2, and dup3 tracking.  Copies made through F_DUPFD or
+F_DUPFD_CLOEXEC remain valid eventfds but are deliberately not fake DRM fds.
+
+diff --git a/API/drm/Scripts/libdrm_ahb.c b/API/drm/Scripts/libdrm_ahb.c
+index ed8cbef..55f412e 100644
+--- a/API/drm/Scripts/libdrm_ahb.c
++++ b/API/drm/Scripts/libdrm_ahb.c
+@@ -680,7 +680,7 @@ static int path_type(const char* p) {
+     return !strncmp(p + 9, "renderD", 7) ? DRM_NODE_RENDER : DRM_NODE_PRIMARY;
+ }
+ 
+-/* ---- B. close / dup / fcntl ---- */
++/* ---- B. close / dup ---- */
+ int close(int fd) {
+     REAL(int, close, (int));
+     dev_unregister(fd);          /* înainte de close, ca să nu ștergi un fd refolosit de alt thread */
+@@ -710,22 +710,10 @@ int dup3(int oldfd, int newfd, int flags) {
+     }
+     return r;
+ }
+-int fcntl(int fd, int cmd, ...) {
+-    REAL(int, fcntl, (int, int, ...));
+-    va_list ap; va_start(ap, cmd);
+-    long a = 0;
+-    if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC || cmd == F_SETFD || cmd == F_SETFL ||
+-        cmd == F_GETLK || cmd == F_SETLK || cmd == F_SETLKW) {
+-        a = va_arg(ap, long);
+-    }
+-    va_end(ap);
+-    int r = real(fd, cmd, a);
+-    if (r >= 0 && (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC)) {
+-        int t = node_type(fd);
+-        if (t >= 0) dev_register(r, t);
+-    }
+-    return r;
+-}
++
++/* Only dup(), dup2(), and dup3() preserve fake-device identity.  Generic
++ * fcntl() stays in libc; descriptors made with F_DUPFD or F_DUPFD_CLOEXEC are
++ * valid eventfd copies but intentionally outside the fake-device contract. */
+ 
+ /* ---- C. open / access ---- */
+ static int real_open(const char* p, int fl, mode_t m) {
