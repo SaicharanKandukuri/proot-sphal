@@ -1,7 +1,14 @@
-diff --git a/Xcb/EGL/Include/mali_native_fence.h b/Xcb/EGL/Include/mali_native_fence.h
-index f8d119337934f7fcbab9d68f3af832ab1a1457c1..08f82c730c2f0359dd85814a9e04bb7aa87be86f 100644
---- a/Xcb/EGL/Include/mali_native_fence.h
-+++ b/Xcb/EGL/Include/mali_native_fence.h
+From: uDroid graphics runtime
+Subject: [PATCH] glibc: resolve Android vendor symbols through libhybris
+
+Use the libhybris-backed dynamic loader for Android libraries and vendor
+symbols when building the ZenFox GL shims for a glibc PRoot guest. Keep
+the native Android loading path unchanged.
+
+diff --git a/API/EGL/Include/mali_native_fence.h b/API/EGL/Include/mali_native_fence.h
+index f8d1193..08f82c7 100644
+--- a/API/EGL/Include/mali_native_fence.h
++++ b/API/EGL/Include/mali_native_fence.h
 @@ -158,13 +158,13 @@ static inline int mali_fence_init(mali_fence_ctx_t* ctx, void* mali_dl_handle) {
      ctx->anwb_handle_offset = -1;
  
@@ -34,10 +41,10 @@ index f8d119337934f7fcbab9d68f3af832ab1a1457c1..08f82c730c2f0359dd85814a9e04bb7a
              libnative,
              "_ZN7android38AHardwareBuffer_to_ANativeWindowBufferEP15AHardwareBuffer");
      }
-diff --git a/Xcb/EGL/Include/mali_sphal.h b/Xcb/EGL/Include/mali_sphal.h
-index 1cf5bfef9dec0217ced72e6504799aa7b729d2f1..2d23b15a47b64553f5250a212138a57f4f18601d 100644
---- a/Xcb/EGL/Include/mali_sphal.h
-+++ b/Xcb/EGL/Include/mali_sphal.h
+diff --git a/API/EGL/Include/mali_sphal.h b/API/EGL/Include/mali_sphal.h
+index 1cf5bfe..2d23b15 100644
+--- a/API/EGL/Include/mali_sphal.h
++++ b/API/EGL/Include/mali_sphal.h
 @@ -4,7 +4,10 @@
  #include <stdint.h>
  #include <dlfcn.h>
@@ -67,10 +74,10 @@ index 1cf5bfef9dec0217ced72e6504799aa7b729d2f1..2d23b15a47b64553f5250a212138a57f
 \ No newline at end of file
 +#endif
 +}
-diff --git a/Xcb/EGL/Include/wsi_egl_x11.h b/Xcb/EGL/Include/wsi_egl_x11.h
-index bdfba5568aa3438c66442b0fb5de13af38a814d0..659ac038f8a659780ae112b300684b7021694a17 100644
---- a/Xcb/EGL/Include/wsi_egl_x11.h
-+++ b/Xcb/EGL/Include/wsi_egl_x11.h
+diff --git a/API/EGL/Include/wsi_egl_x11.h b/API/EGL/Include/wsi_egl_x11.h
+index bdfba55..659ac03 100644
+--- a/API/EGL/Include/wsi_egl_x11.h
++++ b/API/EGL/Include/wsi_egl_x11.h
 @@ -141,7 +141,7 @@ static inline int wsi_debug_enabled(void) {
  
  /* ---------- helpers ---------- */
@@ -158,11 +165,11 @@ index bdfba5568aa3438c66442b0fb5de13af38a814d0..659ac038f8a659780ae112b300684b70
              }
              free(cp);
          }
-diff --git a/Xcb/EGL/Scripts/egl_x11_shim.c b/Xcb/EGL/Scripts/egl_x11_shim.c
-index 04e4fbccc6b2680913e471d4eae1e6d9371de523..e4df382cbf884d5be4af71f281306b137cf66d1e 100644
---- a/Xcb/EGL/Scripts/egl_x11_shim.c
-+++ b/Xcb/EGL/Scripts/egl_x11_shim.c
-@@ -158,22 +158,22 @@ static inline int shim_debug_enabled(void) {
+diff --git a/API/EGL/Scripts/egl_x11_shim.c b/API/EGL/Scripts/egl_x11_shim.c
+index 5aa1cfe..9110daf 100644
+--- a/API/EGL/Scripts/egl_x11_shim.c
++++ b/API/EGL/Scripts/egl_x11_shim.c
+@@ -169,22 +169,22 @@ static inline int shim_debug_enabled(void) {
  
  static int ahb_init(void) {
      if (ahb_state) return ahb_state > 0 ? 0 : -1;
@@ -195,7 +202,7 @@ index 04e4fbccc6b2680913e471d4eae1e6d9371de523..e4df382cbf884d5be4af71f281306b13
          }
          DBG("[shim] AHardwareBuffer_to_ANativeWindowBuffer: %s\n", ahb_to_anwb ? "found" : "NOT found");
      }
-@@ -444,7 +444,7 @@ static int shim_init(void) {
+@@ -461,7 +461,7 @@ static int shim_init(void) {
      if (!G.ready) {
          G.mali = mali_sphal_load(MALI_SPHAL_DEFAULT);
          if (G.mali) {
@@ -204,7 +211,7 @@ index 04e4fbccc6b2680913e471d4eae1e6d9371de523..e4df382cbf884d5be4af71f281306b13
              G.ready = 1;
          } else {
              DBG("[shim] Failed to load Mali driver\n");
-@@ -454,7 +454,7 @@ static int shim_init(void) {
+@@ -471,7 +471,7 @@ static int shim_init(void) {
      return G.ready ? 0 : -1;
  }
  
@@ -213,10 +220,10 @@ index 04e4fbccc6b2680913e471d4eae1e6d9371de523..e4df382cbf884d5be4af71f281306b13
  
  static __thread int T_ctx_e;
  
-diff --git a/Xcb/GL/Include/gl_alias.h b/Xcb/GL/Include/gl_alias.h
-index 899cdb3ce27007b22fadc50191a9127756f6f3a1..853937bf18c5a18c288ecb4fe0267d5a878ba99b 100644
---- a/Xcb/GL/Include/gl_alias.h
-+++ b/Xcb/GL/Include/gl_alias.h
+diff --git a/API/GL/Include/gl_alias.h b/API/GL/Include/gl_alias.h
+index 899cdb3..853937b 100644
+--- a/API/GL/Include/gl_alias.h
++++ b/API/GL/Include/gl_alias.h
 @@ -46,7 +46,7 @@ static inline void* gla_sym(const char* base) {
      if (g_mali_handle)
          for (int i = 0; i < 4; i++) {
@@ -226,11 +233,11 @@ index 899cdb3ce27007b22fadc50191a9127756f6f3a1..853937bf18c5a18c288ecb4fe0267d5a
              if (p) return p;
          }
      for (int i = 0; i < 4; i++) {
-diff --git a/Xcb/GL/Scripts/gl_desktop_ext.c b/Xcb/GL/Scripts/gl_desktop_ext.c
-index 97028e3cff3e9ec65e63a6b42665ceec93443717..0119c649b30181af6a265db8d42bcf968ee04a1d 100644
---- a/Xcb/GL/Scripts/gl_desktop_ext.c
-+++ b/Xcb/GL/Scripts/gl_desktop_ext.c
-@@ -36,7 +36,7 @@ extern void* G_mali;   /* from libGLESv2_shim.c */
+diff --git a/API/GL/Scripts/gl_desktop_ext.c b/API/GL/Scripts/gl_desktop_ext.c
+index 5b328b8..ff634e5 100644
+--- a/API/GL/Scripts/gl_desktop_ext.c
++++ b/API/GL/Scripts/gl_desktop_ext.c
+@@ -36,7 +36,7 @@ extern void* G_mali;   /* din libGLESv2_shim.c */
  GLC void glLogicOp(unsigned op) {
      static void (*real)(unsigned);
      if (!real && G_mali)
@@ -239,11 +246,11 @@ index 97028e3cff3e9ec65e63a6b42665ceec93443717..0119c649b30181af6a265db8d42bcf96
      if (real) { real(op); return; }
  
      if (dx_emulated()) {
-diff --git a/Xcb/GL/Scripts/gl_es_emul.c b/Xcb/GL/Scripts/gl_es_emul.c
-index d447ad9e61a7223aca388f1748c623b91380e15d..8793569c9f3936a925ace84a5ad9fc30e0fee1c2 100644
---- a/Xcb/GL/Scripts/gl_es_emul.c
-+++ b/Xcb/GL/Scripts/gl_es_emul.c
-@@ -415,7 +415,7 @@ typedef void (*F_cpimg)(unsigned, unsigned, int, int, int, int,
+diff --git a/API/GL/Scripts/gl_es_emul.c b/API/GL/Scripts/gl_es_emul.c
+index ac77816..7691405 100644
+--- a/API/GL/Scripts/gl_es_emul.c
++++ b/API/GL/Scripts/gl_es_emul.c
+@@ -424,7 +424,7 @@ typedef void (*F_cpimg)(unsigned, unsigned, int, int, int, int,
                          unsigned, unsigned, int, int, int, int, int, int, int);
  
  static void* cs_gp(const char* n) {
@@ -252,17 +259,10 @@ index d447ad9e61a7223aca388f1748c623b91380e15d..8793569c9f3936a925ace84a5ad9fc30
      return r ? r : eglGetProcAddress(n);
  }
  
-@@ -2098,4 +2098,4 @@ GLC void glPrimitiveBoundingBoxARB(float minX, float minY, float minZ, float min
-       
- #include "gl_dsa.c"     
- #include "gl_extmem.c"
--#include "gl_es_alias.c"
-\ No newline at end of file
-+#include "gl_es_alias.c"
-diff --git a/Xcb/GL/Scripts/gl_extmem.c b/Xcb/GL/Scripts/gl_extmem.c
-index 9a55ae177be126fd5ca260bf705632475923b905..2efa82fe2b82683febd2487be83e68d5fb3b650f 100644
---- a/Xcb/GL/Scripts/gl_extmem.c
-+++ b/Xcb/GL/Scripts/gl_extmem.c
+diff --git a/API/GL/Scripts/gl_extmem.c b/API/GL/Scripts/gl_extmem.c
+index 9a55ae1..2efa82f 100644
+--- a/API/GL/Scripts/gl_extmem.c
++++ b/API/GL/Scripts/gl_extmem.c
 @@ -31,9 +31,9 @@ typedef void     (*X_bse)(unsigned, long, long, void*, unsigned);
  
  static void* xm_nw(const char* s) {
@@ -276,10 +276,10 @@ index 9a55ae177be126fd5ca260bf705632475923b905..2efa82fe2b82683febd2487be83e68d5
  }
  
  /* AHardwareBuffer* -> ANativeWindowBuffer* (same object, no separate refcount) */
-diff --git a/Xcb/GL/Scripts/glx_shim.c b/Xcb/GL/Scripts/glx_shim.c
-index d46876e25af218da976b6a96184d116da1042e57..5f258b3f1b2f2e5050288c7523e9cb00cad3db36 100644
---- a/Xcb/GL/Scripts/glx_shim.c
-+++ b/Xcb/GL/Scripts/glx_shim.c
+diff --git a/API/GL/Scripts/glx_shim.c b/API/GL/Scripts/glx_shim.c
+index 812a918..9719e07 100644
+--- a/API/GL/Scripts/glx_shim.c
++++ b/API/GL/Scripts/glx_shim.c
 @@ -9,8 +9,8 @@
   *
   * Context: Mali only has GLES. ES version is selected as follows:
@@ -291,7 +291,7 @@ index d46876e25af218da976b6a96184d116da1042e57..5f258b3f1b2f2e5050288c7523e9cb00
   * Desktop GL 1.x (glBegin/glEnd, display lists, glFrustum...) is emulated over GLES 1.1 in gl_compat.c;
   * run fixed-function applications with GLX_ES=1.
   */
-@@ -609,6 +609,8 @@ static int glx_es_version(int major, int profile, int have_attribs) {
+@@ -627,6 +627,8 @@ static int glx_es_version(int major, int profile, int have_attribs) {
          v = mj >= 3 ? 3 : (mj == 1 ? 1 : 2); why = "explicit ES profile requested";
      } else if (have_attribs && major == 1) {
          v = 1; why = "app requested GL 1.x";
@@ -300,11 +300,11 @@ index d46876e25af218da976b6a96184d116da1042e57..5f258b3f1b2f2e5050288c7523e9cb00
      } else if (have_attribs && major >= 3) {
          v = 3; why = "app requested GL 3.x+";
      } else if ((a = ae_detect()) == 1) {
-diff --git a/Xcb/GLES/Scripts/libGLESv2_shim.c b/Xcb/GLES/Scripts/libGLESv2_shim.c
-index c4f48922d4420f43dd7c005654c72e6065109692..1f9103df257f43bb48d86ced59a97747664b323b 100644
---- a/Xcb/GLES/Scripts/libGLESv2_shim.c
-+++ b/Xcb/GLES/Scripts/libGLESv2_shim.c
-@@ -121,14 +121,14 @@ static void* ahb_lib;
+diff --git a/API/GLES/Scripts/libGLESv2_shim.c b/API/GLES/Scripts/libGLESv2_shim.c
+index 9e83dad..15c1bee 100644
+--- a/API/GLES/Scripts/libGLESv2_shim.c
++++ b/API/GLES/Scripts/libGLESv2_shim.c
+@@ -126,14 +126,14 @@ static void* ahb_lib;
  
  static int ahb_init(void) {
      if (ahb_state) return ahb_state > 0 ? 0 : -1;
@@ -325,7 +325,7 @@ index c4f48922d4420f43dd7c005654c72e6065109692..1f9103df257f43bb48d86ced59a97747
      }
      ahb_state = (ahb_alloc && ahb_desc && ahb_handle && ahb_release) ? 1 : -1;
      if (ahb_state < 0 && gles_debug_enabled()) {
-@@ -241,7 +241,7 @@ static gl_fns GL;
+@@ -383,7 +383,7 @@ static gl_fns GL;
  static int gl_loaded;
  
  static void* glp(const char* n) {
@@ -334,7 +334,7 @@ index c4f48922d4420f43dd7c005654c72e6065109692..1f9103df257f43bb48d86ced59a97747
      if (!p && real_gpa) p = real_gpa(n);
      return p;
  }
-@@ -341,8 +341,8 @@ static void present_slot(int slot) {
+@@ -483,8 +483,8 @@ static void present_slot(int slot) {
  
  static void* present_worker(void* arg) {
      (void)arg;
@@ -345,7 +345,7 @@ index c4f48922d4420f43dd7c005654c72e6065109692..1f9103df257f43bb48d86ced59a97747
  
      pthread_mutex_lock(&g_mu);
      while (!g_stop) {
-@@ -400,7 +400,7 @@ static void worker_stop(void) {
+@@ -543,7 +543,7 @@ static void worker_stop(void) {
      pthread_cond_broadcast(&g_cv_free);
      pthread_mutex_unlock(&g_mu);
      pthread_join(g_th, NULL);
@@ -354,8 +354,8 @@ index c4f48922d4420f43dd7c005654c72e6065109692..1f9103df257f43bb48d86ced59a97747
      while (g_qcount > 0) {
          if (g_q[g_qhead].sync && destroy_sync) destroy_sync(g_dpy, g_q[g_qhead].sync);
          g_qhead = (g_qhead + 1) % NUM_BUF; g_qcount--;
-@@ -622,15 +622,15 @@ static void wsi_teardown(int with_gl) {
- /* ---------- EGLImage from AHB ---------- */
+@@ -764,15 +764,15 @@ static void wsi_teardown(int with_gl) {
+ /* Try Android native buffer import variants first, then Linux dma-buf import */
  static void* make_egl_image(void* ab, void* (*get_cb)(void*), int fd, int w, int h,
                              uint32_t stride, int fmt, int verbose) {
 -    int (*get_err)(void) = (int (*)(void))dlsym(G_mali, "eglGetError");
@@ -373,7 +373,7 @@ index c4f48922d4420f43dd7c005654c72e6065109692..1f9103df257f43bb48d86ced59a97747
      void* cbs[3]; const char* names[3]; int n = 0;
      if (get_cb)  { cbs[n] = get_cb(ab);  names[n++] = "eglGetNativeClientBufferANDROID"; }
      if (to_anwb) { cbs[n] = to_anwb(ab); names[n++] = "AHardwareBuffer_to_ANativeWindowBuffer"; }
-@@ -836,8 +836,8 @@ static void wsi_swap(void) {
+@@ -978,8 +978,8 @@ static void wsi_swap(void) {
          const char* v = getenv("SHIM_SYNC");
          mode = (v && !strcmp(v, "finish")) ? 1 : (v && !strcmp(v, "flush")) ? 2 :
                 (v && !strcmp(v, "implicit")) ? 3 : 0;
@@ -384,65 +384,101 @@ index c4f48922d4420f43dd7c005654c72e6065109692..1f9103df257f43bb48d86ced59a97747
          if (gles_debug_enabled()) {
              fprintf(stderr, "[gles-shim] sync: %s, Present on worker thread\n",
                      mode == 0 ? "EGL fence (full)" : mode == 1 ? "glFinish" : mode == 2 ? "glFlush"
-@@ -889,18 +889,18 @@ static void gles_shim_init(void) {
+@@ -1026,7 +1026,7 @@ static void wsi_swap(void) {
+     }
+     pthread_mutex_unlock(&g_mu);
+     if (dropped) {
+-        unsigned (*ds)(void*, void*) = (unsigned (*)(void*, void*))dlsym(G_mali, "eglDestroySyncKHR");
++        unsigned (*ds)(void*, void*) = (unsigned (*)(void*, void*))shim_dlsym(G_mali, "eglDestroySyncKHR");
+         if (sync && ds) ds(g_dpy, sync);
+         return;
+     }
+@@ -1039,32 +1039,32 @@ static void gles_shim_init(void) {
      G_mali = mali_sphal_load(MALI_SPHAL_DEFAULT);
      if (!G_mali) return;
  
 -#define X(n) p_##n = dlsym(G_mali, #n);
 +#define X(n) p_##n = shim_dlsym(G_mali, #n);
- #include "gles_list.h"
+ #include "../Include/gles_list.h"
  #undef X
+     essl_install_hooks();
  
--    *(void**)&real_bind         = dlsym(G_mali, "glBindFramebuffer");
--    *(void**)&real_bind_oes     = dlsym(G_mali, "glBindFramebufferOES");
--    *(void**)&real_swap_buffers = dlsym(G_mali, "eglSwapBuffers");
--    *(void**)&real_gpa          = dlsym(G_mali, "eglGetProcAddress");
--    *(void**)&m_eglGetCurrentContext = dlsym(G_mali, "eglGetCurrentContext");
--    *(void**)&m_eglGetCurrentDisplay = dlsym(G_mali, "eglGetCurrentDisplay");
--    *(void**)&m_eglCreateImageKHR    = dlsym(G_mali, "eglCreateImageKHR");
--    *(void**)&m_eglDestroyImageKHR   = dlsym(G_mali, "eglDestroyImageKHR");
-+    *(void**)&real_bind         = shim_dlsym(G_mali, "glBindFramebuffer");
-+    *(void**)&real_bind_oes     = shim_dlsym(G_mali, "glBindFramebufferOES");
-+    *(void**)&real_swap_buffers = shim_dlsym(G_mali, "eglSwapBuffers");
-+    *(void**)&real_gpa          = shim_dlsym(G_mali, "eglGetProcAddress");
-+    *(void**)&m_eglGetCurrentContext = shim_dlsym(G_mali, "eglGetCurrentContext");
-+    *(void**)&m_eglGetCurrentDisplay = shim_dlsym(G_mali, "eglGetCurrentDisplay");
-+    *(void**)&m_eglCreateImageKHR    = shim_dlsym(G_mali, "eglCreateImageKHR");
-+    *(void**)&m_eglDestroyImageKHR   = shim_dlsym(G_mali, "eglDestroyImageKHR");
+-    *(void**)&real_bind                  = dlsym(G_mali, "glBindFramebuffer");
+-    *(void**)&real_bind_oes              = dlsym(G_mali, "glBindFramebufferOES");
+-    *(void**)&real_swap_buffers          = dlsym(G_mali, "eglSwapBuffers");
+-    *(void**)&real_gpa                   = dlsym(G_mali, "eglGetProcAddress");
+-    *(void**)&m_eglGetCurrentContext     = dlsym(G_mali, "eglGetCurrentContext");
+-    *(void**)&m_eglGetCurrentDisplay     = dlsym(G_mali, "eglGetCurrentDisplay");
+-    *(void**)&m_eglCreateImageKHR        = dlsym(G_mali, "eglCreateImageKHR");
+-    *(void**)&m_eglDestroyImageKHR       = dlsym(G_mali, "eglDestroyImageKHR");
+-    *(void**)&real_glGetString           = dlsym(G_mali, "glGetString");
+-    *(void**)&real_glGetStringi          = dlsym(G_mali, "glGetStringi");
+-    *(void**)&real_glGetIntegerv         = dlsym(G_mali, "glGetIntegerv");
+-    *(void**)&real_glGetError            = dlsym(G_mali, "glGetError");
+-    *(void**)&real_glPixelStorei         = dlsym(G_mali, "glPixelStorei");
+-    *(void**)&real_glTexImage2D          = dlsym(G_mali, "glTexImage2D");
+-    *(void**)&real_glTexSubImage2D       = dlsym(G_mali, "glTexSubImage2D");
+-    *(void**)&real_glTexImage3D          = dlsym(G_mali, "glTexImage3D");
+-    *(void**)&real_glTexSubImage3D       = dlsym(G_mali, "glTexSubImage3D");
+-    *(void**)&real_glTexStorage2D        = dlsym(G_mali, "glTexStorage2D");
+-    *(void**)&real_glTexStorage3D        = dlsym(G_mali, "glTexStorage3D");
+-    *(void**)&real_glRenderbufferStorage = dlsym(G_mali, "glRenderbufferStorage");
+-    *(void**)&real_glReadPixels          = dlsym(G_mali, "glReadPixels");
++    *(void**)&real_bind                  = shim_dlsym(G_mali, "glBindFramebuffer");
++    *(void**)&real_bind_oes              = shim_dlsym(G_mali, "glBindFramebufferOES");
++    *(void**)&real_swap_buffers          = shim_dlsym(G_mali, "eglSwapBuffers");
++    *(void**)&real_gpa                   = shim_dlsym(G_mali, "eglGetProcAddress");
++    *(void**)&m_eglGetCurrentContext     = shim_dlsym(G_mali, "eglGetCurrentContext");
++    *(void**)&m_eglGetCurrentDisplay     = shim_dlsym(G_mali, "eglGetCurrentDisplay");
++    *(void**)&m_eglCreateImageKHR        = shim_dlsym(G_mali, "eglCreateImageKHR");
++    *(void**)&m_eglDestroyImageKHR       = shim_dlsym(G_mali, "eglDestroyImageKHR");
++    *(void**)&real_glGetString           = shim_dlsym(G_mali, "glGetString");
++    *(void**)&real_glGetStringi          = shim_dlsym(G_mali, "glGetStringi");
++    *(void**)&real_glGetIntegerv         = shim_dlsym(G_mali, "glGetIntegerv");
++    *(void**)&real_glGetError            = shim_dlsym(G_mali, "glGetError");
++    *(void**)&real_glPixelStorei         = shim_dlsym(G_mali, "glPixelStorei");
++    *(void**)&real_glTexImage2D          = shim_dlsym(G_mali, "glTexImage2D");
++    *(void**)&real_glTexSubImage2D       = shim_dlsym(G_mali, "glTexSubImage2D");
++    *(void**)&real_glTexImage3D          = shim_dlsym(G_mali, "glTexImage3D");
++    *(void**)&real_glTexSubImage3D       = shim_dlsym(G_mali, "glTexSubImage3D");
++    *(void**)&real_glTexStorage2D        = shim_dlsym(G_mali, "glTexStorage2D");
++    *(void**)&real_glTexStorage3D        = shim_dlsym(G_mali, "glTexStorage3D");
++    *(void**)&real_glRenderbufferStorage = shim_dlsym(G_mali, "glRenderbufferStorage");
++    *(void**)&real_glReadPixels          = shim_dlsym(G_mali, "glReadPixels");
+     { const char* t = getenv("GLX_LASTFN"); gl_trace_flag = t && atoi(t); gl_crash_install(); }
  }
  
- /* ---------- Exports ---------- */
 diff --git a/makefile b/makefile
-index 05793aaf029ee81d6b55161b8508078fa96061f0..f007ea0bb65c35e7fb6adce2702d7744d5fec037 100644
+index 24c2dc2..0701e19 100644
 --- a/makefile
 +++ b/makefile
-@@ -78,7 +78,7 @@ DRI_CFLAGS := -D_GNU_SOURCE -I$(DRI_DIR)/Include -I$(PREFIX)/include
- # ---- GLES ----
- GLES_DIR    := Xcb/GLES
- GLES_SRC    := $(GLES_DIR)/Scripts/libGLESv2_shim.c
--GLES_DEPS   := $(wildcard $(GLES_DIR)/Include/*) $(wildcard Xcb/EGL/Include/*)
-+GLES_DEPS   := $(wildcard $(GLES_DIR)/Include/*) $(wildcard Xcb/EGL/Include/*) Xcb/Vulkan/Include/shim_dl.h
- GLES_OUT    := $(BUILD)/libGLESv2.so.2
- GLES_CFLAGS := -I$(GLES_DIR)/Include -IXcb/EGL/Include
- GLES_LIBS   := -lxcb -lxcb-dri3 -lxcb-present -ldl -lpthread
-@@ -86,7 +86,7 @@ GLES_LIBS   := -lxcb -lxcb-dri3 -lxcb-present -ldl -lpthread
- # ---- EGL ----
- EGL_DIR    := Xcb/EGL
- EGL_SRC    := $(EGL_DIR)/Scripts/egl_x11_shim.c
+@@ -84,7 +84,7 @@ DRI_CFLAGS := -D_GNU_SOURCE -I$(DRI_DIR)/Include -I$(PREFIX)/include
+ GLES_DIR      := API/GLES
+ GLES_SRC      := $(GLES_DIR)/Scripts/libGLESv2_shim.c
+ GLES_CM_SRC   := $(GLES_SRC) # sau un fișier separat dacă ai unul dedicat
+-GLES_DEPS     := $(wildcard $(GLES_DIR)/Include/*) $(wildcard API/EGL/Include/*)
++GLES_DEPS     := $(wildcard $(GLES_DIR)/Include/*) $(wildcard API/EGL/Include/*) API/Vulkan/Include/shim_dl.h
+ GLES_OUT      := $(BUILD)/libGLESv2.so.2
+ GLES_CM_OUT   := $(BUILD)/libGLESv1_CM.so.1
+ GLES_CFLAGS   := -I$(GLES_DIR)/Include -IAPI/EGL/Include
+@@ -114,7 +114,7 @@ EGL_SRC    := $(EGL_DIR)/Scripts/egl_x11_shim.c \
+               $(EGL_DIR)/Scripts/wl_server.c
+ EGL_OBJ    := $(patsubst $(EGL_DIR)/Scripts/%.c,$(BUILD)/egl/%.o,$(EGL_SRC)) \
+               $(patsubst $(WL_GEN)/%.c,$(BUILD)/egl/%.o,$(EGL_GEN_C))
 -EGL_DEPS   := $(wildcard $(EGL_DIR)/Include/*)
-+EGL_DEPS   := $(wildcard $(EGL_DIR)/Include/*) Xcb/Vulkan/Include/shim_dl.h
++EGL_DEPS   := $(wildcard $(EGL_DIR)/Include/*) API/Vulkan/Include/shim_dl.h
  EGL_OUT    := $(BUILD)/libEGL.so.1
- EGL_CFLAGS := -I$(EGL_DIR)/Include
- EGL_LIBS   := -lxcb -lxcb-dri3 -lxcb-present -ldl -lpthread
-@@ -107,6 +107,11 @@ GL_CXXFLAGS   := -std=c++17 -fvisibility=hidden -I$(GL_DIR)/Include \
-                  -Wno-unused-function -Wno-unused-variable
- GL_LIBS       := -lxcb -lxcb-dri3 -lxcb-present -lEGL -ldl -lpthread -lm -lc++
+ EGL_CFLAGS := -I$(EGL_DIR)/Include -I$(WL_GEN) -I$(PREFIX)/include
+ EGL_LIBS   := -lxcb -lxcb-dri3 -lxcb-present -lwayland-client -lwayland-server -ldl -lpthread
+@@ -146,6 +146,11 @@ GL_CXXFLAGS   := -std=c++17 -fvisibility=hidden -I$(GL_DIR)/Include \
+ # SPV_LIBS comes before -lc++: the SPIRV-Cross archives need libc++ symbols
+ GL_LIBS       := -lxcb -lxcb-dri3 -lxcb-present -lEGL $(SPV_LIBS) -ldl -lpthread -lm -lc++ 
  
 +ifeq ($(GLIBC),1)
 +CFLAGS += -D_GNU_SOURCE= -DSHIM_GLIBC
 +GL_LIBS := $(filter-out -lc++,$(GL_LIBS))
 +endif
 +
- .PHONY: all vulkan glu glut glfw gbm drm dri gles egl gl clean
- 
- all: vulkan gbm drm dri gles egl gl glu glut glfw
+ # ---- OpenCL ----
+ CL_DIR      := API/CL
+ CL_SRC      := $(CL_DIR)/Scripts/libOpenCL_shim.c

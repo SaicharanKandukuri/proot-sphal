@@ -22,15 +22,33 @@ set -e
 apt-get update
 apt-get install -y ca-certificates git build-essential clang autoconf automake libtool \
   pkg-config bison flex gettext libxcb-dri3-dev libxcb-present-dev libgl-dev \
-  libgles-dev libvulkan-dev mesa-utils
+  libgles-dev libvulkan-dev libwayland-dev libwayland-egl-backend-dev \
+  wayland-protocols cmake ninja-build mesa-utils
+
+# Noble's packaged SPIRV-Cross lacks the C API used by this ZenFox revision.
+cd "$HOME"
+git clone https://github.com/KhronosGroup/SPIRV-Cross.git
+cd SPIRV-Cross
+git checkout --detach 78b75e2d99ccf038fd525ba1effad3ebe7b6aeb4
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=/usr/local -DSPIRV_CROSS_SHARED=ON \
+  -DSPIRV_CROSS_STATIC=OFF -DSPIRV_CROSS_CLI=OFF -DSPIRV_CROSS_ENABLE_TESTS=OFF \
+  -DSPIRV_CROSS_ENABLE_HLSL=OFF -DSPIRV_CROSS_ENABLE_MSL=OFF \
+  -DSPIRV_CROSS_ENABLE_CPP=OFF -DSPIRV_CROSS_ENABLE_REFLECT=OFF
+cmake --build build -j2
+cmake --install build
+ldconfig
 
 cd "$HOME"
 git clone https://github.com/SaicharanKandukuri/proot-sphal.git
 git clone https://github.com/ZenFox3/Mali_Termux-WSI.git
 cd Mali_Termux-WSI
-git checkout --detach 23e911ebc5a4a6452d1f829cbe00bb21793456e5
-git apply "$HOME/proot-sphal/patches/mali-termux-wsi/0001-build-gl-shims-for-glibc.patch"
-make -j2 GLIBC=1 TARGET=aarch64-linux-gnu BUILD=build-guest egl gles gl
+git checkout --detach 709d2e2d0b334aa4f97fb1a93b9d3fad30eaed89
+git apply "$HOME"/proot-sphal/patches/mali-termux-wsi/*.patch
+make -j2 GLIBC=1 TARGET=aarch64-linux-gnu PREFIX=/usr \
+  SCANNER=/usr/bin/wayland-scanner BUILD=build-guest \
+  SPV_LIBS='-L/usr/local/lib -Wl,-rpath,/usr/local/lib -lspirv-cross-c-shared' \
+  egl gles gl
 ```
 
 ### Ubuntu — build libhybris
