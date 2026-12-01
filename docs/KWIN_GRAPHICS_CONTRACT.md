@@ -1,5 +1,7 @@
 # KWin graphics contract
 
+For a new Termux/Ubuntu setup, follow the [KDE X11 build and launch guide](KDE_X11.md).
+
 ## Working-session checkpoint (2026-12-01)
 
 This is a source and runtime checkpoint, not a release qualification. The
@@ -43,9 +45,10 @@ For new applications, omit `build-kwin-prior` from `LD_LIBRARY_PATH` and use
 the same launcher and graphics flags. Check `/proc/<pid>/maps` for the actual
 GL/EGL objects; the first `LD_LIBRARY_PATH` entry alone is not proof of what
 was loaded. The session showed decorated Plasma windows, working compositing
-and wobbly effects; newly launched Alacritty and Settings painted. Window
-movement remained visibly slow. A single rebuilt GL library has **not** been
-shown to replace both live binaries, and the preserved KWin binary's exact
+and wobbly effects; newly launched Alacritty and Settings painted. At this
+earlier checkpoint, window movement remained visibly slow. A single rebuilt
+GL library has **not** been shown to replace both live binaries, and the
+preserved KWin binary's exact
 source revision was not recovered. Keep those hashes until a source-built
 single-library replacement passes the same device checks.
 
@@ -54,6 +57,43 @@ pinned ZenFox source and a locally patched Termux:X11 build. Its observations
 precede the GLX/AHardwareBuffer bridge tests.
 
 ## Current device result
+
+The KWin X11 6.6.4 patch in `patches/kwin-x11/` clears the GLX texture dirty
+flag after a strict rebind. With `GLStrictBinding=true`, a 600-move/9.6-second
+direct X11 window-move probe on Mali-G78 produced about 28–32 compositor
+swaps/s with packaged KWin and about 52–60 swaps/s with the patched build in
+warmed runs. EGLImage imports fell from roughly eight per frame to one
+changing pixmap. Live xterm typing repainted with the patch.
+
+A corrected 300-event title-bar probe first raised xterm and required its X
+coordinate to change by exactly 50 pixels. With persistent VBOs enabled, the
+default 20×20 wobbly mesh reached about 43–60 swaps/s across verified runs;
+disabling the effect reached about 55–58 swaps/s, and a 10×10 mesh with the
+same physics reached about 50–60 swaps/s. Earlier drag comparisons targeted
+System Settings after xterm fell behind it and are invalid. Disabling
+persistent VBOs reduced a verified default-mesh drag to about 35–42 swaps/s.
+These probes do not establish stable 60 FPS or justify changing the effect's
+default appearance. The effect and VBO settings were restored afterward.
+
+The second KWin patch adds an opt-in `KWIN_X11_FULL_DAMAGE=1` path. Apply both
+patches to KWin X11 6.6.4 and set that variable when launching the patched
+`kwin_x11`. The default still fetches precise X damage regions. On the same
+binary with the flag off, a verified 300-event xterm drag missed 143 of 198
+target frames; the moving xterm's XFixes reply took a median 12.1 ms. With the
+flag on, the reply wait disappeared and matched drags missed 4 of 310, 40 of
+256, and 2 of 304 target frames across three runs. The last run's compositor
+finished before its target on all but a few frames; the remaining misses were
+mostly late synthetic-vblank callbacks. The user also reported that manual
+dragging no longer felt stuttery. A changing-text xterm visibly painted
+through line 40. This is a strong latency result for this session, not a
+long-duration or cross-device qualification; full-buffer repainting can cost
+more than precise-region fetching for small damaged areas. The optional path
+uses [XDamage 1.1's](https://sources.debian.org/src/xorgproto/2018.4-4/damageproto.txt)
+specified `DamageSubtract(repair=None, parts=None)` behavior.
+The clean two-change KWin build, without timing instrumentation, was then
+launched with the flag; a 300-event drag moved xterm by 50 pixels, the
+compositor stayed active, and the terminal and Plasma windows painted in the
+Android view.
 
 The cache-free GLX/AHardwareBuffer bridge now runs KWin's OpenGL compositor
 with Plasma, a decorated xterm, and an interactive launcher. A focused probe

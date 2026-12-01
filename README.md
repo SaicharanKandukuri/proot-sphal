@@ -19,7 +19,12 @@ and enter the guest. `proot-distro` supplies the Android partition mounts;
 pkg install -y x11-repo
 pkg install -y proot-distro termux-x11-nightly
 proot-distro install ubuntu
-termux-x11 :0
+termux-x11 :0 -ac -noreset &
+for i in $(seq 1 30); do
+  test -S "$TMPDIR/.X11-unix/X0" && break
+  sleep 1
+done
+test -S "$TMPDIR/.X11-unix/X0"
 proot-distro login --shared-tmp ubuntu
 ```
 
@@ -183,5 +188,6 @@ DISPLAY=:0 run_mali glxgears -fullscreen -info
 
 [Architecture](docs/ARCHITECTURE.md) ·
 [Qualification](docs/QUALIFICATION.md) ·
+[KDE Plasma X11 checkpoint](docs/KDE_X11.md) ·
 [Vulkan and exhaustive build details](docs/VULKAN.md) ·
 [Third-party notices](THIRD_PARTY_NOTICES.md)

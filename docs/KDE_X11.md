@@ -1,0 +1,130 @@
+# KDE Plasma X11 on the Mali bridge
+
+This is the experimental route to the decorated, accelerated Plasma/KWin X11
+session described in the [graphics checkpoint](KWIN_GRAPHICS_CONTRACT.md).
+The tested guest was AArch64 Ubuntu 26.04 with KWin X11 6.6.4. The device must
+expose a readable `/vendor/lib64/egl/libGLES_mali.so`; this is not a recipe for
+other GPU vendors or HAL layouts. Keep the Termux:X11 Android viewer open.
+The `-ac` X11 flag in the base launch command disables X access control for
+this local test session; do not expose its socket to untrusted clients.
+
+## 1. Termux:X11 fork
+
+Start with the [Termux and Ubuntu instructions](../README.md#termux). Replace
+the stock Android Termux:X11 app **and** its Termux companion package with a
+matching build of the [AHardwareBuffer-export fork at `fbffcd3`](https://github.com/RandomCoderOrg/termux-x11/tree/fbffcd36d2437cfac08adcbf8aba04e73b4eaf44).
+The private X11 request used by the GLX bridge is not in stock Termux:X11.
+
+Download the `termux-x11-universal-debug` APK and `termux-companion packages`
+from the [successful fork Actions run for `fbffcd3`](https://github.com/RandomCoderOrg/termux-x11/actions/runs/46623429682).
+Install the standalone debug APK through Android and install the
+matching `.deb` in Termux with `apt install ./termux-x11-*-all.deb` after
+extracting the artifact there. A debug APK signed differently from an
+existing installation may require uninstalling that Android app first;
+preserve its data/settings if needed. Restart the X11
+server after changing either half. Do not mix the fork APK with the stock
+companion or a different workflow run.
+
+If those artifacts expire, the fork maintainer can rerun its
+[Build workflow](https://github.com/RandomCoderOrg/termux-x11/actions/workflows/debug_build.yml)
+on `feat/kwin-ahb-current`; verify the commit is still `fbffcd3` before using
+the result. The live desktop was tested with a local APK built from that
+commit, not the Actions APK, which has only passed CI.
+
+## 2. Guest graphics libraries
+
+Check `cat /etc/os-release` before continuing; the following KWin build needs
+Ubuntu 26.04. Complete the [Ubuntu build block](../README.md#ubuntu-build-configure-and-run)
+first, including its libhybris installation and `glxinfo -B` check. Stop the
+blocking `glxgears` demo with Ctrl-C. That block builds the baseline ZenFox
+revision; KWin additionally needs the following GLX texture-from-pixmap fork.
+In the same Ubuntu guest, build it beside the baseline source (do not apply
+the baseline ZenFox patch loop to this fork):
+
+```bash
+cd "$HOME"
+git clone https://github.com/SaicharanKandukuri/Mali_Termux-WSI.git Mali_Termux-WSI-kwin
+git -C Mali_Termux-WSI-kwin checkout --detach ed335b6ce33a2db973687a76953e59742f6a9c4e
+spv="$HOME/.local/spirv-cross"
+common_flags="-O2 -g0 -Wall -fPIC -D_LARGEFILE64_SOURCE"
+common_flags+=" -include $HOME/android-headers-30/android/log.h"
+common_flags+=" -I$HOME/Vulkan-Headers/include"
+common_flags+=" -I$HOME/android-headers-30 -I$spv/include"
+cd "$HOME/Mali_Termux-WSI-kwin"
+CFLAGS="$common_flags" CXXFLAGS="$common_flags" \
+LDFLAGS="-L$spv/lib -Wl,-z,noexecstack" \
+  make -j2 GLIBC=1 TARGET=aarch64-linux-gnu PREFIX=/usr \
+    SCANNER=/usr/bin/wayland-scanner BUILD=build-guest gl egl
+```
+
+## 3. Patched KWin
+
+Ubuntu 26.04 has the matching KWin X11 package. Install Plasma and the source
+build dependencies, then build KWin without replacing the packaged system
+files. The two local patches clear redundant GLX pixmap rebinds and, when
+enabled, avoid a blocking XDamage region reply during drags.
+
+```bash
+apt-get install -y plasma-desktop kwin-x11 dbus-x11 xterm cmake ninja-build git
+. /etc/os-release
+printf 'Types: deb-src\nURIs: http://ports.ubuntu.com/ubuntu-ports/\nSuites: %s %s-updates %s-backports %s-security\nComponents: main universe restricted multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+  "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" \
+  > /etc/apt/sources.list.d/kwin-build-debsrc.sources
+apt-get update
+apt-get build-dep -y kwin-x11
+
+git clone --branch v6.6.4 --depth 1 https://github.com/KDE/kwin-x11.git "$HOME/kwin-x11-tfp"
+for patch in "$HOME"/proot-sphal/patches/kwin-x11/*.patch; do
+  git -C "$HOME/kwin-x11-tfp" apply --check "$patch"
+  git -C "$HOME/kwin-x11-tfp" apply "$patch"
+done
+cmake -S "$HOME/kwin-x11-tfp" -B "$HOME/kwin-x11-tfp/build" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+  -DBUILD_TESTING=OFF -DKWIN_BUILD_KCMS=OFF
+cmake --build "$HOME/kwin-x11-tfp/build" --target kwin_x11 --parallel 2
+```
+
+Start a new `:0` session from Termux, then enter the guest with
+`proot-distro login --shared-tmp ubuntu`. Run this in that guest shell; it
+keeps the patched KWin library ahead of the Ubuntu package. Plasma first
+starts its packaged KWin; the script explicitly replaces that process with
+the patched binary inside the same DBus session:
+
+```bash
+export DISPLAY=:0 XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=KDE
+export XDG_RUNTIME_DIR=/tmp/kwin-kde-runtime
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+export GLX_LORIE_AHB=1 SHIM_PRESENT_COPY=1 KWIN_X11_FULL_DAMAGE=1
+kwriteconfig6 --file kwinrc --group Compositing --key GLStrictBinding true
+kwriteconfig6 --file kwinrc --group Plugins --key wobblywindowsEnabled true
+export LD_LIBRARY_PATH="$HOME/kwin-x11-tfp/build/bin:$HOME/Mali_Termux-WSI-kwin/build-guest${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+/opt/proot-sphal/bin/proot-sphal-run /vendor/lib64/egl/libGLES_mali.so \
+  dbus-run-session -- bash -c '
+    startplasma-x11 &
+    for ((i=0; i<60; i++)); do
+      qdbus6 org.kde.KWin /KWin supportInformation >/dev/null 2>&1 && break
+      sleep 1
+    done
+    "$HOME/kwin-x11-tfp/build/bin/kwin_x11" --replace &
+    kwin=$!
+    wait "$kwin"
+  '
+```
+
+From a terminal within Plasma, confirm the active compositor with
+`qdbus6 org.kde.KWin /KWin supportInformation`: it should report OpenGL
+compositing, not QPainter or llvmpipe. If the desktop is black, inspect the
+loaded GL/EGL paths in
+`/proc/$(pgrep -o kwin_x11)/maps` before treating a successful `glxinfo`
+result as proof of a working KWin path. The flag `KWIN_X11_FULL_DAMAGE=1`
+trades precise damage rectangles for full-buffer repaint; unset it if
+small-damage overdraw dominates on your setup.
+
+The live session's KWin still loaded a preserved `libGL.so.1` whose exact
+source snapshot has not been recovered, while newly launched applications
+used a newer GL build. Its library hashes and the measured result are in the
+[checkpoint](KWIN_GRAPHICS_CONTRACT.md#working-session-checkpoint-2026-12-01).
+Consequently, this clean-source recipe is the complete *candidate* path, but
+has not yet been verified end to end as an identical fresh install. Do not
+claim the fork build reproduces the live desktop until that comparison passes.
