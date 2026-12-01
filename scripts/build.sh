@@ -231,6 +231,22 @@ docker run --rm --platform linux/arm64 \
             -L"$zenfox" -lOpenCL -ldl -pthread \
             -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
             -o "$prefix/libexec/opencl-baseline"
+        cc -std=c11 -D_GNU_SOURCE -O2 -g0 -Wall -Wextra -Werror \
+            -ffile-prefix-map=/work=. /repo/probes/gbm-egl-lifecycle.c \
+            -L"$zenfox" -lgbm -lEGL -lGLESv2 -ldl \
+            -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
+            -o "$prefix/libexec/gbm-egl-lifecycle"
+        cc -std=c11 -D_GNU_SOURCE -O2 -g0 -Wall -Wextra -Werror \
+            -ffile-prefix-map=/work=. /repo/probes/glu-glut-visible.c \
+            -L"$zenfox" -lglut -lGLU -lGL -lEGL -ldl -lm \
+            -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
+            -o "$prefix/libexec/glu-glut-visible"
+        cc -std=c11 -D_GNU_SOURCE -O2 -g0 -Wall -Wextra -Werror \
+            -ffile-prefix-map=/work=. \
+            -I/work/src/mali_termux_wsi/src/glfw /repo/probes/glfw-visible.c \
+            -L"$zenfox" -lglfw -lGL -lEGL -ldl \
+            -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
+            -o "$prefix/libexec/glfw-visible"
 
         cc -std=c11 -O2 -g0 -Wall -Wextra -Werror \
             -DCL_SHIM_TEST -DSHIM_GLIBC \
@@ -323,6 +339,9 @@ for required in \
     libexec/vulkan-thread-lifecycle \
     libexec/vulkan-xcb-present \
     libexec/opencl-baseline \
+    libexec/gbm-egl-lifecycle \
+    libexec/glu-glut-visible \
+    libexec/glfw-visible \
     share/doc/proot-sphal/THIRD_PARTY_NOTICES.md \
     share/doc/proot-sphal/source-lock.json \
     share/licenses/proot-sphal/proot-sphal.LICENSE \

@@ -50,8 +50,27 @@ root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 bridge=$root/lib
 zenfox=$bridge/zenfox
 
+# PRoot may inherit Termux's PATH; never execute Android binaries as guest tools.
+guest_path=
+old_ifs=$IFS
+IFS=:
+set -f
+for dir in ${PATH:-}; do
+    case "$dir" in
+        ''|.|/data/data/com.termux/files/*) ;;
+        *) guest_path=${guest_path:+$guest_path:}$dir ;;
+    esac
+done
+set +f
+IFS=$old_ifs
+PATH=${guest_path:+$guest_path:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
 export LD_PRELOAD="$bridge/libhybris-common.so.1${LD_PRELOAD:+:$LD_PRELOAD}"
 export LD_LIBRARY_PATH="$zenfox:$bridge${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# shortcut: immutable RGBA8 rejects BGRA uploads; re-enable texture storage after the GLX probe passes.
+: "${GLX_HIDE_EXT=GL_ARB_texture_storage}"
+export GLX_HIDE_EXT
 export HYBRIS_TLS_PRELOAD="$sphal"
 export HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS="${HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS:-1}"
 export HYBRIS_SKIP_BIONIC_PROPERTY_INIT="${HYBRIS_SKIP_BIONIC_PROPERTY_INIT:-1}"
