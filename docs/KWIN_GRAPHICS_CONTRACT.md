@@ -5,10 +5,13 @@
 This is a source and runtime checkpoint, not a release qualification. The
 visible Mali-G78 session used:
 
-- ZenFox fork `feat/proot-kwin-texture-from-pixmap` at `ed335b6`, based on
-  ZenFox3 `709d2e2`; build with the glibc flags and dependencies in the
-  [device build instructions](../README.md#ubuntu-build-configure-and-run).
-- Termux:X11 fork `feat/kwin-ahb-current` at `fbffcd3`, based on upstream
+- [ZenFox fork](https://github.com/SaicharanKandukuri/Mali_Termux-WSI/tree/feat/proot-kwin-texture-from-pixmap)
+  at `ed335b6`, based on ZenFox3 `709d2e2`. For a guest build, use this
+  revision with the compiler flags and dependencies in the
+  [device build instructions](../README.md#ubuntu-build-configure-and-run),
+  but skip their upstream patch loop; these changes are already in this fork.
+- [Termux:X11 fork](https://github.com/RandomCoderOrg/termux-x11/tree/feat/kwin-ahb-current)
+  at `fbffcd3`, based on upstream
   `24ce207`; `:0` ran its standalone debug APK. The installed APK and the
   local build both had SHA-256
   `62378b0c062f3ecf63767b075e50772f1c5d1e82aff1cc67b39bc090c61cf344`.
