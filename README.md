@@ -33,6 +33,7 @@ otherwise the block prints the HAL candidates for you to select.
 
 ```bash
 set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 test -r /vendor/lib64/egl/libGLES_mali.so
 test -r /linkerconfig/ld.config.txt

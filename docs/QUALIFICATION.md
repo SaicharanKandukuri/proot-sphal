@@ -2,19 +2,26 @@
 
 All rows below refer to pinned ZenFox revision
 `709d2e2d0b334aa4f97fb1a93b9d3fad30eaed89` plus the qualified local patches.
-They are source-build/device evidence. The unified package artifact must still
-repeat these gates before it is installed as the working device stack.
+Rows distinguish earlier source-build evidence from the fresh packaged-device
+checks. Do not promote the archive until the remaining gates pass.
 
 | Target | Isolated evidence | Important limit |
 | --- | --- | --- |
 | Vulkan | Enumeration, visible XCB AHardwareBuffer/standard DRI3, fullscreen FIFO/immediate, resize, five serial cycles | Singleton process-global dispatch; concurrent independent lifecycles unqualified |
 | EGL / GLES2 / GLX | EGL context, GLES rendering, GLX information and visible swapped rendering | One common GLES SPHAL root |
 | GLES1 | Fixed-function context and visible changing frames; short GLES1/GLES2 regression after SONAME correction | Vendor ES1 support remains device-dependent |
-| GLU / GLUT | API probes and visible/swap-backed GLUT probe | Depends on ZenFox GL/GLX implementation |
-| GLFW | Default context, visible frame, provenance, repeated full lifecycle after init/default-hint and EGL cache fixes | Mixed-platform and retained stale `EGLDisplay` use remain unsupported |
-| GBM | AHB symbol path plus repeated BO allocation/map/write/read/destroy and fd ownership probes; EGL-GBM lifecycle | User-space AHB GBM only; no DRM/KMS claim |
+| GLU / GLUT | Fresh packaged build rendered a fullscreen teapot in the screen capture | Depends on ZenFox GL/GLX implementation |
+| GLFW | Fresh packaged build cleared a fullscreen window for five lifecycle cycles; one earlier run aborted after its first cycle | Intermittent lifecycle failure remains under investigation; mixed-platform and stale `EGLDisplay` use unqualified |
+| GBM | AHB symbol path plus repeated BO allocation/map/write/read/destroy and fd ownership probes; fresh packaged EGL-GBM render/swap/teardown probe passed five cycles | User-space AHB GBM only; no DRM/KMS claim |
 | OpenCL | Exact shim/provider provenance and five pthread vector-compute lifecycle cycles | Direct OpenCL 1.0 baseline only; not an ICD or 1.1+ ABI |
 | DRM / DRI | Not shipped | Draft fake-DRM work did not clear the safety review and is excluded |
+| XFCE desktop | Fresh packaged launcher reached a visible panel, dock, and desktop icons on `:0`; standalone `xfwm4` survived; another three-minute session survived fullscreen GLU/GLFW windows | A separate run later aborted in libwnck's fallback-icon path; cause unproven. GLX visual mismatch disabled xfwm4 vsync, and this guest lacks its configured wallpaper |
+
+An additional source-built KDE/Plasma X11 check reached an active Mali-G78
+OpenGL compositor and a painted, decorated desktop after hiding
+`GL_ARB_texture_storage` for KWin's GL 3.0 context. The GLX/AHardwareBuffer
+bridge used for this check is not in the packaged archive; KDE is not yet a
+packaged qualification result. See [KWin graphics contract](KWIN_GRAPHICS_CONTRACT.md).
 
 The build additionally checks every staged ELF for AArch64 identity, its exact
 SONAME, absence of absolute runtime paths and absence of Bionic
@@ -34,8 +41,8 @@ object interoperability are outside the current evidence.
 4. fullscreen FIFO `vkmark`
 5. resize, surface loss, X disconnect, and clean teardown
 6. five serial cold-start cycles
-7. EGL, GLES1/2, GLX, GLU, GLUT and GLFW visible/API probes
-8. GBM BO and EGL-GBM lifecycle probes
+7. EGL, GLES1/2 and GLX probes; packaged `glu-glut-visible` and `glfw-visible`
+8. GBM BO probe and `gbm-egl-lifecycle` through `proot-sphal-run`
 9. OpenCL 1.0 vector-compute lifecycle probe with exact library mappings
 10. compositor and desktop soak
 
