@@ -3,7 +3,7 @@
 Build and run ZenFox's Mali graphics shims inside an AArch64 Ubuntu PRoot guest
 with stock Termux:X11. This manual path uses the qualified
 `/vendor/lib64/egl/libGLES_mali.so` profile and exact source revisions. Other
-vendor layouts require source changes and new qualification.
+vendor layouts may need extra library paths or source changes and new qualification.
 
 It builds EGL, GLES, desktop GL/GLX, Vulkan, and a direct OpenCL 1.0 shim. It
 does not build the deferred fake-DRM/DRI work, patch Termux:X11, or copy
@@ -14,6 +14,11 @@ proprietary vendor files.
 Install the stock X11 package, create the Ubuntu guest if needed, start X11,
 and enter the guest. `proot-distro` supplies the Android partition mounts;
 `--shared-tmp` exposes the X socket.
+Install and open the matching Termux:X11 **Android app** as well; the Termux
+package alone cannot show a display. For the baseline, use the
+[official nightly APK](https://github.com/termux/termux-x11/releases/tag/nightly).
+For KDE, use the matching fork APK and Termux package in
+[the KDE guide](docs/KDE_X11.md), not the stock pair.
 
 ```bash
 pkg install -y x11-repo
@@ -28,17 +33,48 @@ test -S "$TMPDIR/.X11-unix/X0"
 proot-distro login --shared-tmp ubuntu
 ```
 
-## Ubuntu: build, configure, and run
+## Ubuntu: rerunnable setup
+
+Run this in a fresh AArch64 Ubuntu guest. The script installs dependencies,
+reuses pinned source directories when they already match, resumes its own
+patches, builds the ZenFox and libhybris stack, and prints the launch commands.
+It stops rather than overwriting an unrelated checkout. For KDE, confirm
+`/etc/os-release` says Ubuntu 26.04, install the matching Termux:X11 fork first,
+and add `--kde` to the final command. The KDE source build remains a candidate,
+not a qualified fresh-install result.
+
+```bash
+cd "$HOME"
+apt-get update && apt-get install -y git ca-certificates
+if [ ! -d proot-sphal/.git ]; then
+  git clone --branch add-missing-support https://github.com/SaicharanKandukuri/proot-sphal.git
+fi
+bash proot-sphal/scripts/setup-guest.sh
+# For the experimental KDE build instead: bash proot-sphal/scripts/setup-guest.sh --kde
+```
+
+If the setup fails, fix the reported missing path, dependency, or source
+mismatch and run the same command again. An existing checkout with edits not
+made by this script is deliberately left untouched.
+
+## Ubuntu: manual build reference
+
+<details>
+<summary>Show individual build commands</summary>
 
 The following block is intended for a clean Ubuntu guest. It checks the
 required device paths, installs build dependencies, fetches every pinned
 source, applies only the qualified patches, and runs GL/GLX plus the focused
 OpenCL probe. Vulkan runs automatically when the example HAL path is readable;
 otherwise the block prints the HAL candidates for you to select.
+If the loader reports a dependency in a vendor subdirectory such as
+`/vendor/lib64/mt6853`, export `HYBRIS_EXTRA_LIB_DIRS` with that directory
+before running the block. The launcher appends it to its normal search path.
 
 ```bash
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC
 
 test -r /vendor/lib64/egl/libGLES_mali.so
 test -r /linkerconfig/ld.config.txt
@@ -52,7 +88,7 @@ apt-get install -y autoconf automake bison build-essential ca-certificates \
   ocl-icd-opencl-dev pkg-config vulkan-tools wayland-protocols vkmark
 
 cd "$HOME"
-git clone https://github.com/SaicharanKandukuri/proot-sphal.git
+git clone --branch add-missing-support https://github.com/SaicharanKandukuri/proot-sphal.git
 
 git clone https://github.com/Linux-on-droid/android-headers-30.git
 git -C android-headers-30 checkout --detach \
@@ -185,6 +221,8 @@ fi
 # Keep the blocking visible demo last.
 DISPLAY=:0 run_mali glxgears -fullscreen -info
 ```
+
+</details>
 
 [Architecture](docs/ARCHITECTURE.md) ·
 [Qualification](docs/QUALIFICATION.md) ·

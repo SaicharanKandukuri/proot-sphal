@@ -34,7 +34,10 @@ commit, not the Actions APK, which has only passed CI.
 ## 2. Guest graphics libraries
 
 Check `cat /etc/os-release` before continuing; the following KWin build needs
-Ubuntu 26.04. Complete the [Ubuntu build block](../README.md#ubuntu-build-configure-and-run)
+Ubuntu 26.04. For a clean guest, run the [rerunnable setup](../README.md#ubuntu-rerunnable-setup)
+with `--kde`, then use the launch command in section 3. The manual build steps
+below remain available for inspecting or modifying the sources. If building
+manually, complete the [Ubuntu build block](../README.md#ubuntu-manual-build-reference)
 first, including its libhybris installation and `glxinfo -B` check. Stop the
 blocking `glxgears` demo with Ctrl-C. That block builds the baseline ZenFox
 revision; KWin additionally needs the following GLX texture-from-pixmap fork.
