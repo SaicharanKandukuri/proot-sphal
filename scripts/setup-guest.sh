@@ -231,10 +231,11 @@ from docs/KDE_X11.md before launching this guest session:
   mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
   export GLX_LORIE_AHB=1 SHIM_PRESENT_COPY=1 KWIN_X11_FULL_DAMAGE=1
   kwriteconfig6 --file kwinrc --group Compositing --key GLStrictBinding true
-  export LD_LIBRARY_PATH="$HOME/kwin-x11-tfp/build/bin:$HOME/Mali_Termux-WSI-kwin/build-guest${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   /opt/proot-sphal/bin/proot-sphal-run /vendor/lib64/egl/libGLES_mali.so \
+    env LD_LIBRARY_PATH="$HOME/kwin-x11-tfp/build/bin:$HOME/Mali_Termux-WSI-kwin/build-guest:/opt/proot-sphal/lib/zenfox:/opt/proot-sphal/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     dbus-run-session -- bash -c 'startplasma-x11 & for ((i=0;i<60;i++)); do qdbus6 org.kde.KWin /KWin supportInformation >/dev/null 2>&1 && break; sleep 1; done; "$HOME/kwin-x11-tfp/build/bin/kwin_x11" --replace & wait $!'
 
-The exact KDE source build is not yet qualified as a reproducible fresh install.
+Wait for Plasma to finish loading, then check KWin's OpenGL renderer with
+`qdbus6 org.kde.KWin /KWin supportInformation` in another guest shell.
 EOF
 fi

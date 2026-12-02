@@ -18,7 +18,7 @@ The private X11 request used by the GLX bridge is not in stock Termux:X11.
 Download the `termux-x11-universal-debug` APK and `termux-companion packages`
 from the [successful fork Actions run for `fbffcd3`](https://github.com/RandomCoderOrg/termux-x11/actions/runs/46623429682).
 Install the standalone debug APK through Android and install the
-matching `.deb` in Termux with `apt install ./termux-x11-*-all.deb` after
+matching `.deb` in Termux with `apt install --allow-downgrades ./termux-x11-*-all.deb` after
 extracting the artifact there. A debug APK signed differently from an
 existing installation may require uninstalling that Android app first;
 preserve its data/settings if needed. Restart the X11
@@ -68,7 +68,7 @@ files. The two local patches clear redundant GLX pixmap rebinds and, when
 enabled, avoid a blocking XDamage region reply during drags.
 
 ```bash
-apt-get install -y plasma-desktop kwin-x11 dbus-x11 xterm cmake ninja-build git
+apt-get install -y plasma-desktop plasma-session-x11 kwin-x11 dbus-x11 xterm cmake ninja-build git
 . /etc/os-release
 printf 'Types: deb-src\nURIs: http://ports.ubuntu.com/ubuntu-ports/\nSuites: %s %s-updates %s-backports %s-security\nComponents: main universe restricted multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
   "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" "$VERSION_CODENAME" \
@@ -95,14 +95,14 @@ the patched binary inside the same DBus session:
 
 ```bash
 export DISPLAY=:0 XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=KDE
-export XDG_RUNTIME_DIR=/tmp/kwin-kde-runtime
+export XDG_CONFIG_HOME=/root/.config XDG_RUNTIME_DIR=/tmp/kwin-kde-runtime
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 export GLX_LORIE_AHB=1 SHIM_PRESENT_COPY=1 KWIN_X11_FULL_DAMAGE=1
 kwriteconfig6 --file kwinrc --group Compositing --key GLStrictBinding true
 kwriteconfig6 --file kwinrc --group Plugins --key wobblywindowsEnabled true
-export LD_LIBRARY_PATH="$HOME/kwin-x11-tfp/build/bin:$HOME/Mali_Termux-WSI-kwin/build-guest${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 /opt/proot-sphal/bin/proot-sphal-run /vendor/lib64/egl/libGLES_mali.so \
+  env LD_LIBRARY_PATH="$HOME/kwin-x11-tfp/build/bin:$HOME/Mali_Termux-WSI-kwin/build-guest:/opt/proot-sphal/lib/zenfox:/opt/proot-sphal/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   dbus-run-session -- bash -c '
     startplasma-x11 &
     for ((i=0; i<60; i++)); do
@@ -115,6 +115,17 @@ export LD_LIBRARY_PATH="$HOME/kwin-x11-tfp/build/bin:$HOME/Mali_Termux-WSI-kwin/
   '
 ```
 
+On Mali-G57, the splash and a brief black transition can take around a minute.
+The desktop and panel appeared without opening another X client. If they stay
+black, check KWin's compositor status and loaded libraries before retrying.
+
+Keep `XDG_CONFIG_HOME` on persistent guest storage. With `--shared-tmp`,
+`/tmp` resolves to Termux's temporary directory, not the guest's original
+`/tmp`; switching between them hides a saved theme and panel layout. If KWin
+needs a preserved GL build, prepend that library directory only for the
+`kwin_x11` command. Starting `startplasma-x11` with it makes applications
+inherit the same library and can break Qt Quick rendering.
+
 From a terminal within Plasma, confirm the active compositor with
 `qdbus6 org.kde.KWin /KWin supportInformation`: it should report OpenGL
 compositing, not QPainter or llvmpipe. If the desktop is black, inspect the
@@ -124,10 +135,10 @@ result as proof of a working KWin path. The flag `KWIN_X11_FULL_DAMAGE=1`
 trades precise damage rectangles for full-buffer repaint; unset it if
 small-damage overdraw dominates on your setup.
 
-The live session's KWin still loaded a preserved `libGL.so.1` whose exact
-source snapshot has not been recovered, while newly launched applications
-used a newer GL build. Its library hashes and the measured result are in the
+The earlier Pixel session loaded a preserved `libGL.so.1` whose exact source
+snapshot has not been recovered; its hashes are in the
 [checkpoint](KWIN_GRAPHICS_CONTRACT.md#working-session-checkpoint-2026-12-01).
-Consequently, this clean-source recipe is the complete *candidate* path, but
-has not yet been verified end to end as an identical fresh install. Do not
-claim the fork build reproduces the live desktop until that comparison passes.
+The pinned fork GL and source-built KWin in this recipe produced a visible,
+OpenGL-composited Plasma desktop on Mali-G57. The KWin binary was built off-device
+from the pinned source and patches; the full on-device compile has not yet been
+completed, and the Pixel result has not been reproduced with this exact build.
