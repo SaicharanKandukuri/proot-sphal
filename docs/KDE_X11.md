@@ -48,6 +48,9 @@ the baseline ZenFox patch loop to this fork):
 cd "$HOME"
 git clone https://github.com/SaicharanKandukuri/Mali_Termux-WSI.git Mali_Termux-WSI-kwin
 git -C Mali_Termux-WSI-kwin checkout --detach ed335b6ce33a2db973687a76953e59742f6a9c4e
+for patch in "$HOME"/proot-sphal/patches/mali-kwin/*.patch; do
+  git -C Mali_Termux-WSI-kwin apply "$patch"
+done
 spv="$HOME/.local/spirv-cross"
 common_flags="-O2 -g0 -Wall -fPIC -D_LARGEFILE64_SOURCE"
 common_flags+=" -include $HOME/android-headers-30/android/log.h"
@@ -88,32 +91,21 @@ cmake --build "$HOME/kwin-x11-tfp/build" --target kwin_x11 --parallel 2
 ```
 
 Start a new `:0` session from Termux, then enter the guest with
-`proot-distro login --shared-tmp ubuntu`. Run this in that guest shell; it
-keeps the patched KWin library ahead of the Ubuntu package. Plasma first
-starts its packaged KWin; the script explicitly replaces that process with
-the patched binary inside the same DBus session:
+`proot-distro login --shared-tmp ubuntu`. Run this in that guest shell. The
+launcher starts Plasma with the patched KWin directly, keeping KWin's GL
+library path separate from other desktop applications:
 
 ```bash
-export DISPLAY=:0 XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=KDE
-export XDG_CONFIG_HOME=/root/.config XDG_RUNTIME_DIR=/tmp/kwin-kde-runtime
-mkdir -p "$XDG_RUNTIME_DIR"
-chmod 700 "$XDG_RUNTIME_DIR"
-export GLX_LORIE_AHB=1 SHIM_PRESENT_COPY=1 KWIN_X11_FULL_DAMAGE=1
-kwriteconfig6 --file kwinrc --group Compositing --key GLStrictBinding true
-kwriteconfig6 --file kwinrc --group Plugins --key wobblywindowsEnabled true
-/opt/proot-sphal/bin/proot-sphal-run /vendor/lib64/egl/libGLES_mali.so \
-  env LD_LIBRARY_PATH="$HOME/kwin-x11-tfp/build/bin:$HOME/Mali_Termux-WSI-kwin/build-guest:/opt/proot-sphal/lib/zenfox:/opt/proot-sphal/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-  dbus-run-session -- bash -c '
-    startplasma-x11 &
-    for ((i=0; i<60; i++)); do
-      qdbus6 org.kde.KWin /KWin supportInformation >/dev/null 2>&1 && break
-      sleep 1
-    done
-    "$HOME/kwin-x11-tfp/build/bin/kwin_x11" --replace &
-    kwin=$!
-    wait "$kwin"
-  '
+/opt/proot-sphal/bin/launch-kde.sh
 ```
+
+With the experimental Termux:X11 `-glamor` build, use
+`SHIM_AHB_SOCKET=1 /opt/proot-sphal/bin/launch-kde.sh`. This selects the
+AHardwareBuffer DRI3 transport; glamor rejects the shim's raw-FD fallback.
+Leave the flag unset for the normal X11 build.
+
+If the Mali loader reports a dependency under a `/vendor/lib64` subdirectory,
+set `HYBRIS_EXTRA_LIB_DIRS` to that directory before running the launcher.
 
 On Mali-G57, the splash and a brief black transition can take around a minute.
 The desktop and panel appeared without opening another X client. If they stay
@@ -142,3 +134,40 @@ The pinned fork GL and source-built KWin in this recipe produced a visible,
 OpenGL-composited Plasma desktop on Mali-G57. The KWin binary was built off-device
 from the pinned source and patches; the full on-device compile has not yet been
 completed, and the Pixel result has not been reproduced with this exact build.
+
+## 4. Plasma panel shadows
+
+The floating panel can republish its X11 shadow hundreds of times while a
+window crosses it. The [Plasma Workspace patch](../patches/plasma-workspace/0001-plasmashell-coalesce-panel-shadow-updates.patch)
+combines same-frame margin changes and skips unchanged shadow state. Build
+`plasmashell` from the matching v6.6.7 source in the Ubuntu guest. The tested
+binary was built with Ubuntu 26.04 development packages; this exact in-guest
+build has not yet been verified:
+
+```bash
+apt-get build-dep -y plasma-workspace
+git clone --branch v6.6.7 --depth 1 https://github.com/KDE/plasma-workspace.git "$HOME/plasma-workspace-shadow"
+patch="$HOME/proot-sphal/patches/plasma-workspace/0001-plasmashell-coalesce-panel-shadow-updates.patch"
+git -C "$HOME/plasma-workspace-shadow" apply --check "$patch"
+git -C "$HOME/plasma-workspace-shadow" apply "$patch"
+
+# Ubuntu 26.04 has some Plasma development packages at 6.6.4. This is a
+# build-only version check override; the source patch does not change it.
+sed -i 's/set(PROJECT_DEP_VERSION "6.6.7")/set(PROJECT_DEP_VERSION "6.6.4")/' \
+  "$HOME/plasma-workspace-shadow/CMakeLists.txt"
+cmake -S "$HOME/plasma-workspace-shadow" -B "$HOME/plasma-workspace-shadow/build" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build "$HOME/plasma-workspace-shadow/build" --target plasmashell --parallel 2
+sed -i 's/set(PROJECT_DEP_VERSION "6.6.4")/set(PROJECT_DEP_VERSION "6.6.7")/' \
+  "$HOME/plasma-workspace-shadow/CMakeLists.txt"
+```
+
+From a terminal in the same KDE guest and DBus session, keep the graphics
+exports from section 3. Plasma's `--replace` option replaces
+the packaged panel shell with the built one:
+
+```bash
+/opt/proot-sphal/bin/proot-sphal-run /vendor/lib64/egl/libGLES_mali.so \
+  env LD_LIBRARY_PATH="$HOME/kwin-x11-tfp/build/bin:$HOME/Mali_Termux-WSI-kwin/build-guest:/opt/proot-sphal/lib/zenfox:/opt/proot-sphal/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  "$HOME/plasma-workspace-shadow/build/bin/plasmashell" --replace
+```

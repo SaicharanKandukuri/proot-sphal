@@ -2,6 +2,20 @@
 
 For a new Termux/Ubuntu setup, follow the [KDE X11 build and launch guide](KDE_X11.md).
 
+## Glamor checkpoint (2026-12-03)
+
+With the experimental `-glamor` X server, the guest EGL shim must use
+`SHIM_AHB_SOCKET=1`. Glamor rejects its raw-FD DRI3 fallback; the socket
+transport imported AHardwareBuffers successfully after rebuilding EGL with
+`patches/mali-kwin/0001-use-ahb-socket-for-glamor-dri3.patch`.
+`glxinfo -B` reported Mali-G57 MC3, and KWin reported active OpenGL compositing
+on that renderer. An X11 root capture after a window move contained the Plasma
+wallpaper, panel, decorations, and text. A resized and moved xterm also painted
+in the X11 root capture. After 60 alternating move/resize cycles, another X11
+capture still showed the complete desktop and KWin still reported Mali OpenGL
+compositing. Android-view presentation and long-duration stability remain
+unverified; the viewer was behind the lock screen.
+
 ## Working-session checkpoint (2026-12-01)
 
 This is a source and runtime checkpoint, not a release qualification. The
@@ -51,6 +65,17 @@ GL library has **not** been shown to replace both live binaries, and the
 preserved KWin binary's exact
 source revision was not recovered. Keep those hashes until a source-built
 single-library replacement passes the same device checks.
+
+The later blank System Settings regression was a launch-environment mix-up,
+not a Plasma package change. It loaded the preserved KWin `libGL.so.1` and
+repeatedly reported `Framebuffer incomplete: 0x8cd6`. Relaunching only
+System Settings with the newer `libGL.so.1` rendered its full UI and emitted
+no framebuffer errors. The live session now gives the old GL directory only
+to KWin; Plasma and applications use the newer one. Breeze Dark had been
+saved in the guest's original `/tmp/kwin-fixed-config`, while a later
+`--shared-tmp` session read a different, Breeze Light config at the same
+path. The dark config was preserved under `/root/.config/udroid-kde-dark` and
+selected as `XDG_CONFIG_HOME` for the restored session.
 
 The table below records the initial audit of KWin X11 6.6.4 against the
 pinned ZenFox source and a locally patched Termux:X11 build. Its observations

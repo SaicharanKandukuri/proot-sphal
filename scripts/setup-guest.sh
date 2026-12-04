@@ -192,6 +192,8 @@ if [[ $build_kde == --kde ]]; then
     source_checkout mali-kwin "$HOME/Mali_Termux-WSI-kwin" \
         https://github.com/SaicharanKandukuri/Mali_Termux-WSI.git \
         ed335b6ce33a2db973687a76953e59742f6a9c4e
+    apply_patches "$HOME/Mali_Termux-WSI-kwin" .proot-sphal-kde \
+        "$repo"/patches/mali-kwin/*.patch
     CFLAGS="$common_flags" CXXFLAGS="$common_flags" \
     LDFLAGS="-L$spv/lib -Wl,-z,noexecstack" \
         make -C "$HOME/Mali_Termux-WSI-kwin" -j2 GLIBC=1 TARGET=aarch64-linux-gnu \
@@ -205,6 +207,7 @@ if [[ $build_kde == --kde ]]; then
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
         -DBUILD_TESTING=OFF -DKWIN_BUILD_KCMS=OFF
     cmake --build "$HOME/kwin-x11-tfp/build" --target kwin_x11 --parallel 2
+    install -m 0755 "$repo/scripts/launch-kde.sh" "$repo/scripts/launch-kwin.sh" /opt/proot-sphal/bin/
 fi
 
 cat <<'EOF'
@@ -226,14 +229,7 @@ if [[ $build_kde == --kde ]]; then
 
 KDE candidate build finished. Install the matching fork APK and Termux .deb
 from docs/KDE_X11.md before launching this guest session:
-  export DISPLAY=:0 XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=KDE
-  export XDG_CONFIG_HOME=/root/.config XDG_RUNTIME_DIR=/tmp/kwin-kde-runtime
-  mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
-  export GLX_LORIE_AHB=1 SHIM_PRESENT_COPY=1 KWIN_X11_FULL_DAMAGE=1
-  kwriteconfig6 --file kwinrc --group Compositing --key GLStrictBinding true
-  /opt/proot-sphal/bin/proot-sphal-run /vendor/lib64/egl/libGLES_mali.so \
-    env LD_LIBRARY_PATH="$HOME/kwin-x11-tfp/build/bin:$HOME/Mali_Termux-WSI-kwin/build-guest:/opt/proot-sphal/lib/zenfox:/opt/proot-sphal/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-    dbus-run-session -- bash -c 'startplasma-x11 & for ((i=0;i<60;i++)); do qdbus6 org.kde.KWin /KWin supportInformation >/dev/null 2>&1 && break; sleep 1; done; "$HOME/kwin-x11-tfp/build/bin/kwin_x11" --replace & wait $!'
+  /opt/proot-sphal/bin/launch-kde.sh
 
 Wait for Plasma to finish loading, then check KWin's OpenGL renderer with
 `qdbus6 org.kde.KWin /KWin supportInformation` in another guest shell.

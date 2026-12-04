@@ -18,7 +18,8 @@ Install and open the matching Termux:X11 **Android app** as well; the Termux
 package alone cannot show a display. For the baseline, use the
 [official nightly APK](https://github.com/termux/termux-x11/releases/tag/nightly).
 For KDE, use the matching fork APK and Termux package in
-[the KDE guide](docs/KDE_X11.md), not the stock pair.
+[the KDE guide](docs/KDE_X11.md), not the stock pair. For a short launch and
+verification guide after setup, see [Using KDE from Termux](docs/TERMUX_KDE_USAGE.md).
 
 ```bash
 pkg install -y x11-repo
