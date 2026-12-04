@@ -27,11 +27,13 @@ zero-copy mode.
 
 ## Current direct-present probe
 
-To reproduce the current experiment, install a matching APK and companion
-package built from the `experiment/kwin-glamor` branch of the
-[Termux:X11 fork](https://github.com/RandomCoderOrg/termux-x11). This branch
-is not the stock or the previously pinned KDE build. Start a fresh X server
-in Termux with glamor:
+To reproduce the current experiment, use the `termux-x11-universal-debug`
+APK and `termux-companion packages` artifact from the
+[successful fork build](https://github.com/RandomCoderOrg/termux-x11/actions/runs/47279303175)
+of `experiment/kwin-glamor` at `c97b577`. Install the APK on Android and the
+artifact's `.deb` in Termux, as described in the [KDE setup](KDE_X11.md#1-termuxx11-fork).
+Do not mix these with the stock or previously pinned KDE build. Start a fresh
+X server in Termux with glamor:
 
 ```sh
 termux-x11 :0 -ac -noreset -glamor &
