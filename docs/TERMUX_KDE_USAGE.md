@@ -20,17 +20,17 @@ In the guest, launch KDE:
 ```
 
 Use `SHIM_AHB_SOCKET=1 /opt/proot-sphal/bin/launch-kde.sh` only with the
-experimental glamor fork build. Do not enable the Android direct-present debug
-property for normal use. The standard launch still copies the final frame to
-the Android viewer; the direct-present path is a test probe, not a supported
-zero-copy mode.
+experimental glamor fork build. That fork tries Android direct presentation
+by default, so keep the pinned build for normal use. The pinned build still
+copies the final frame to the Android viewer; the direct-present path is a
+test probe, not a supported zero-copy mode.
 
 ## Current direct-present probe
 
 To reproduce the current experiment, use the `termux-x11-universal-debug`
 APK and `termux-companion packages` artifact from the
-[successful fork build](https://github.com/RandomCoderOrg/termux-x11/actions/runs/47279303175)
-of `experiment/kwin-glamor` at `c97b577`. Install the APK on Android and the
+[matching fork build](https://github.com/RandomCoderOrg/termux-x11/actions/runs/47283870364)
+of `experiment/kwin-glamor` at `b47d984`. Install the APK on Android and the
 artifact's `.deb` in Termux, as described in the [KDE setup](KDE_X11.md#1-termuxx11-fork).
 Do not mix these with the stock or previously pinned KDE build. Start a fresh
 X server in Termux with glamor:
@@ -46,17 +46,12 @@ In the guest, run the KDE launcher with AHardwareBuffer import and X11 flips:
 SHIM_AHB_SOCKET=1 SHIM_PRESENT_COPY=0 /opt/proot-sphal/bin/launch-kde.sh
 ```
 
-The fork's Android direct layer is disabled by default. For a controlled test,
-enable it from an Android shell (for example, `adb shell` on a connected
-computer) after the viewer has connected to the current X server:
-
-```sh
-setprop debug.termux_x11.direct_present_probe 1
-```
-
-Set the property to `0` to return to the GLES viewer, and restart the X server
-and Android viewer if a callback timeout leaves presentation stalled. The
-probe requires Android API 31 or later and an eligible full-display
+The experimental fork tries Android direct presentation by default when its
+buffer and viewport requirements are met; testing it does not require ADB.
+Set `debug.termux_x11.direct_present_probe` to `0` from an Android shell to
+return to the GLES viewer. Restart the X server and Android viewer if a
+callback timeout leaves presentation stalled. The probe requires Android
+API 31 or later and an eligible full-display
 AHardwareBuffer. It may show incorrect colors or orientation, and foreground
 recovery is not yet reliable. It still makes a producer-side full-frame copy;
 do not use it as a daily desktop configuration. See the
