@@ -34,15 +34,14 @@ commit, not the Actions APK, which has only passed CI.
 ## 2. Guest graphics libraries
 
 Check `cat /etc/os-release` before continuing; the following KWin build needs
-Ubuntu 26.04. For a clean guest, run the [rerunnable setup](../README.md#ubuntu-rerunnable-setup)
+Ubuntu 26.04. For a clean guest, run the [setup](../README.md#termux-and-ubuntu)
 with `--kde`, then use the launch command in section 3. The manual build steps
 below remain available for inspecting or modifying the sources. If building
-manually, complete the [Ubuntu build block](../README.md#ubuntu-manual-build-reference)
-first, including its libhybris installation and `glxinfo -B` check. Stop the
-blocking `glxgears` demo with Ctrl-C. That block builds the baseline ZenFox
+manually, complete the [manual build](../README.md#manual-build-on-another-glibc-distro)
+first, including its libhybris installation. That builds the baseline ZenFox
 revision; KWin additionally needs the following GLX texture-from-pixmap fork.
 In the same Ubuntu guest, build it beside the baseline source (do not apply
-the baseline ZenFox patch loop to this fork):
+the baseline ZenFox patch to this fork):
 
 ```bash
 cd "$HOME"
@@ -59,7 +58,7 @@ common_flags+=" -I$HOME/android-headers-30 -I$spv/include"
 cd "$HOME/Mali_Termux-WSI-kwin"
 CFLAGS="$common_flags" CXXFLAGS="$common_flags" \
 LDFLAGS="-L$spv/lib -Wl,-z,noexecstack" \
-  make -j2 GLIBC=1 TARGET=aarch64-linux-gnu PREFIX=/usr \
+  make -j"$(nproc)" GLIBC=1 TARGET=aarch64-linux-gnu PREFIX=/usr \
     SCANNER=/usr/bin/wayland-scanner BUILD=build-guest gl egl
 ```
 
@@ -87,7 +86,7 @@ done
 cmake -S "$HOME/kwin-x11-tfp" -B "$HOME/kwin-x11-tfp/build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
   -DBUILD_TESTING=OFF -DKWIN_BUILD_KCMS=OFF
-cmake --build "$HOME/kwin-x11-tfp/build" --target kwin_x11 --parallel 2
+cmake --build "$HOME/kwin-x11-tfp/build" --target kwin_x11 --parallel "$(nproc)"
 ```
 
 Start a new `:0` session from Termux, then enter the guest with
@@ -157,7 +156,7 @@ sed -i 's/set(PROJECT_DEP_VERSION "6.6.7")/set(PROJECT_DEP_VERSION "6.6.4")/' \
   "$HOME/plasma-workspace-shadow/CMakeLists.txt"
 cmake -S "$HOME/plasma-workspace-shadow" -B "$HOME/plasma-workspace-shadow/build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/usr
-cmake --build "$HOME/plasma-workspace-shadow/build" --target plasmashell --parallel 2
+cmake --build "$HOME/plasma-workspace-shadow/build" --target plasmashell --parallel "$(nproc)"
 sed -i 's/set(PROJECT_DEP_VERSION "6.6.4")/set(PROJECT_DEP_VERSION "6.6.7")/' \
   "$HOME/plasma-workspace-shadow/CMakeLists.txt"
 ```

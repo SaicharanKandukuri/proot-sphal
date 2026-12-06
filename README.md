@@ -1,232 +1,173 @@
 # proot-sphal
 
-Build and run ZenFox's Mali graphics shims inside an AArch64 Ubuntu PRoot guest
-with stock Termux:X11. This manual path uses the qualified
-`/vendor/lib64/egl/libGLES_mali.so` profile and exact source revisions. Other
-vendor layouts may need extra library paths or source changes and new qualification.
+Run [ZenFox's Mali graphics shims](https://github.com/ZenFox3/Mali_Termux-WSI)
+in an AArch64 glibc guest on Android. The build includes EGL, GLES, GL/GLX,
+Vulkan, OpenVG, GLU, GLUT, GLFW, GBM, and an OpenCL 1.0 shim. It does not
+ship vendor libraries or the experimental fake-DRM/DRI work.
 
-It builds EGL, GLES, desktop GL/GLX, Vulkan, and a direct OpenCL 1.0 shim. It
-does not build the deferred fake-DRM/DRI work, patch Termux:X11, or copy
-proprietary vendor files.
+The current launcher expects a readable
+`/vendor/lib64/egl/libGLES_mali.so` and Android's
+`/linkerconfig/ld.config.txt`. Other vendor layouts need adaptation.
 
-## Termux
+## Termux and Ubuntu
 
-Install the stock X11 package, create the Ubuntu guest if needed, start X11,
-and enter the guest. `proot-distro` supplies the Android partition mounts;
-`--shared-tmp` exposes the X socket.
-Install and open the matching Termux:X11 **Android app** as well; the Termux
-package alone cannot show a display. For the baseline, use the
-[official nightly APK](https://github.com/termux/termux-x11/releases/tag/nightly).
-For KDE, use the matching fork APK and Termux package in
-[the KDE guide](docs/KDE_X11.md), not the stock pair. For a short launch and
-verification guide after setup, see [Using KDE from Termux](docs/TERMUX_KDE_USAGE.md).
+Install the [Termux:X11 Android app](https://github.com/termux/termux-x11/releases/tag/nightly)
+as well as its Termux package. Use an existing AArch64 Ubuntu container, or
+run `proot-distro install ubuntu` first.
 
-```bash
-pkg install -y x11-repo
-pkg install -y proot-distro termux-x11-nightly
-proot-distro install ubuntu
+In Termux:
+
+```sh
+pkg install x11-repo
+pkg install proot-distro termux-x11-nightly
 termux-x11 :0 -ac -noreset &
-for i in $(seq 1 30); do
-  test -S "$TMPDIR/.X11-unix/X0" && break
-  sleep 1
-done
-test -S "$TMPDIR/.X11-unix/X0"
 proot-distro login --shared-tmp ubuntu
 ```
 
-## Ubuntu: rerunnable setup
+Open the Termux:X11 Android app to see the display. Inside Ubuntu, build the
+pinned guest runtime:
 
-Run this in a fresh AArch64 Ubuntu guest. The script installs dependencies,
-reuses pinned source directories when they already match, resumes its own
-patches, builds the ZenFox and libhybris stack, and prints the launch commands.
-It stops rather than overwriting an unrelated checkout. For KDE, confirm
-`/etc/os-release` says Ubuntu 26.04, install the matching Termux:X11 fork first,
-and add `--kde` to the final command. The KDE source build remains a candidate,
-not a qualified fresh-install result.
-
-```bash
-cd "$HOME"
-apt-get update && apt-get install -y git ca-certificates
-if [ ! -d proot-sphal/.git ]; then
-  git clone --branch add-missing-support https://github.com/SaicharanKandukuri/proot-sphal.git
-fi
+```sh
+apt update && apt install -y git ca-certificates
+git clone --branch add-missing-support https://github.com/SaicharanKandukuri/proot-sphal.git
 bash proot-sphal/scripts/setup-guest.sh
-# For the experimental KDE build instead: bash proot-sphal/scripts/setup-guest.sh --kde
 ```
 
-If the setup fails, fix the reported missing path, dependency, or source
-mismatch and run the same command again. An existing checkout with edits not
-made by this script is deliberately left untouched.
+The setup script installs Ubuntu build dependencies and builds the runtime
+under `/opt/proot-sphal`.
 
-## Ubuntu: manual build reference
+Start a new guest command with the runtime:
 
-<details>
-<summary>Show individual build commands</summary>
+```sh
+export DISPLAY=:0
+/opt/proot-sphal/bin/proot-sphal-run /vendor/lib64/egl/libGLES_mali.so glxinfo -B
+```
 
-The following block is intended for a clean Ubuntu guest. It checks the
-required device paths, installs build dependencies, fetches every pinned
-source, applies only the qualified patches, and runs GL/GLX plus the focused
-OpenCL probe. Vulkan runs automatically when the example HAL path is readable;
-otherwise the block prints the HAL candidates for you to select.
-If the loader reports a dependency in a vendor subdirectory such as
-`/vendor/lib64/mt6853`, export `HYBRIS_EXTRA_LIB_DIRS` with that directory
-before running the block. The launcher appends it to its normal search path.
+For Vulkan, set `MALI_ICD_LIB` to your readable `/vendor` or `/odm` HAL and
+run an XCB application through the same launcher. See [Vulkan](docs/VULKAN.md)
+for the command and present-mode choices.
 
-```bash
-set -euo pipefail
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-export DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC
+## Use fake-chroot-ng instead of PRoot
 
-test -r /vendor/lib64/egl/libGLES_mali.so
-test -r /linkerconfig/ld.config.txt
-test -S /tmp/.X11-unix/X0
+[fake-chroot-ng](https://github.com/sylirre/fake-chroot-ng) can enter the
+same already-installed `proot-distro` rootfs from Termux. Build its pinned
+AArch64 binary in Termux:
 
-apt-get update
-apt-get install -y autoconf automake bison build-essential ca-certificates \
-  clang cmake flex gettext git libgl-dev libgles-dev libtool libvulkan-dev \
+```sh
+pkg install clang make git
+git clone https://github.com/sylirre/fake-chroot-ng.git
+git -C fake-chroot-ng checkout --detach 869c42b705e889a487a9503e219fedfab71f4d88
+make -C fake-chroot-ng -j"$(nproc)"
+```
+
+With Termux:X11 running, start the existing Ubuntu rootfs:
+
+```sh
+rootfs="$PREFIX/var/lib/proot-distro/containers/ubuntu/rootfs"
+fake-chroot-ng/build/chroot-ng -u -l -R -w /root \
+  -b /system:/system -b /vendor:/vendor -b /apex:/apex \
+  -b /linkerconfig:/linkerconfig \
+  -b "$PREFIX/tmp/.X11-unix:/tmp/.X11-unix" \
+  -E HOME=/root -E DISPLAY=:0 \
+  "$rootfs" /bin/bash --login
+```
+
+`-l` handles `proot-distro` hardlinks; `-R` enables SVC rewriting for
+compiler-heavy sessions. Add bind pairs for `/system_ext`, `/product` or
+`/odm` if your vendor libraries use them. Older `proot-distro` installs
+may keep Ubuntu at `$PREFIX/var/lib/proot-distro/installed-rootfs/ubuntu`.
+
+The build and launch commands inside Ubuntu are the same under either
+backend. fake-chroot-ng is experimental and is not a security sandbox.
+
+## Manual build on another glibc distro
+
+On Debian/Ubuntu, install these packages; use their equivalents on other
+glibc distros:
+
+```sh
+apt update
+apt install -y autoconf automake bison build-essential ca-certificates clang cmake flex \
+  freeglut3-dev gettext git glslc libdrm-dev libelf-dev libexpat1-dev libgbm-dev \
+  libgl-dev libgles-dev libglu1-mesa-dev libtool libvulkan-dev \
   libwayland-bin libwayland-dev libwayland-egl-backend-dev \
-  libxcb-dri3-dev libxcb-present-dev libxcb-shm0-dev mesa-utils ninja-build \
-  ocl-icd-opencl-dev pkg-config vulkan-tools wayland-protocols vkmark
+  libx11-dev libx11-xcb-dev libxdamage-dev libxfixes-dev libxrandr-dev \
+  libxxf86vm-dev libxcb-dri2-0-dev libxcb-dri3-dev libxcb-glx0-dev \
+  libxcb-present-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev \
+  libxcb-xkb-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev \
+  libxshmfence-dev libzstd-dev ninja-build ocl-icd-opencl-dev pkg-config \
+  python3 python3-mako python3-packaging python3-yaml wayland-protocols
+```
 
+In a fresh guest, clone the [pinned sources](build/source-lock.json):
+
+```sh
 cd "$HOME"
 git clone --branch add-missing-support https://github.com/SaicharanKandukuri/proot-sphal.git
-
-git clone https://github.com/Linux-on-droid/android-headers-30.git
-git -C android-headers-30 checkout --detach \
-  a6261c5cce8e945868b68318e867e382dea4bffd
-
 git clone https://github.com/libhybris/libhybris.git
-git -C libhybris checkout --detach \
-  7079712a42ea2754adf747e70c6cc75764c8596e
-
-git clone https://github.com/KhronosGroup/Vulkan-Headers.git
-git -C Vulkan-Headers checkout --detach \
-  d277a0a3cda9c682708c93279f0c72cd6b0ae3f3
-
-git clone https://github.com/KhronosGroup/SPIRV-Cross.git
-git -C SPIRV-Cross checkout --detach \
-  78b75e2d99ccf038fd525ba1effad3ebe7b6aeb4
-
+git -C libhybris checkout --detach 7079712a42ea2754adf747e70c6cc75764c8596e
+git clone https://github.com/Linux-on-droid/android-headers-30.git
+git -C android-headers-30 checkout --detach a6261c5cce8e945868b68318e867e382dea4bffd
 git clone https://github.com/ZenFox3/Mali_Termux-WSI.git
-git -C Mali_Termux-WSI checkout --detach \
-  709d2e2d0b334aa4f97fb1a93b9d3fad30eaed89
+git -C Mali_Termux-WSI checkout --detach 3e23b8cf8c97acb70cae2e5887f0a4995e628e12
+git clone https://github.com/KhronosGroup/Vulkan-Headers.git
+git -C Vulkan-Headers checkout --detach d277a0a3cda9c682708c93279f0c72cd6b0ae3f3
+git clone https://github.com/KhronosGroup/SPIRV-Cross.git
+git -C SPIRV-Cross checkout --detach 78b75e2d99ccf038fd525ba1effad3ebe7b6aeb4
+```
 
-# ZenFox GL needs this pinned SPIRV-Cross C API and its static libraries.
+Then build:
+
+```sh
+repo="$HOME/proot-sphal"
 spv="$HOME/.local/spirv-cross"
+jobs=$(nproc)
+
 cmake -S "$HOME/SPIRV-Cross" -B "$HOME/SPIRV-Cross/build-proot" -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX="$spv" \
-  -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-  -DSPIRV_CROSS_CLI=OFF \
-  -DSPIRV_CROSS_ENABLE_TESTS=OFF \
-  -DSPIRV_CROSS_SHARED=OFF \
-  -DSPIRV_CROSS_STATIC=ON
-cmake --build "$HOME/SPIRV-Cross/build-proot" --parallel 2
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$spv" \
+  -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DSPIRV_CROSS_CLI=OFF \
+  -DSPIRV_CROSS_ENABLE_TESTS=OFF -DSPIRV_CROSS_SHARED=OFF -DSPIRV_CROSS_STATIC=ON
+cmake --build "$HOME/SPIRV-Cross/build-proot" --parallel "$jobs"
 cmake --install "$HOME/SPIRV-Cross/build-proot"
 
-# Build libhybris with the qualified bridge patches.
-repo="$HOME/proot-sphal"
-cd "$HOME/libhybris"
-for patch in \
-  0001-complete-locale-and-ui-compatibility.patch \
-  0002-support-relocatable-runtime-linking.patch \
-  0003-isolate-android-q-tls-in-static-reserve.patch \
-  0004-redirect-raw-bionic-thread-pointer-reads.patch; do
-  git apply --check "$repo/patches/libhybris/$patch"
-  git apply "$repo/patches/libhybris/$patch"
-done
-git diff --check
-
-cd hybris
+git -C "$HOME/libhybris" apply "$repo"/patches/libhybris/000*.patch
+cd "$HOME/libhybris/hybris"
 ./autogen.sh
 android_libs=/system/lib64:/system_ext/lib64:/product/lib64
 android_libs+=:/vendor/lib64:/vendor/lib64/egl:/vendor/lib64/hw
 android_libs+=:/odm/lib64:/apex/com.android.runtime/lib64/bionic
-./configure \
-  --prefix=/opt/proot-sphal \
-  --libdir=/opt/proot-sphal/lib \
+./configure --prefix=/opt/proot-sphal --libdir=/opt/proot-sphal/lib \
   --with-android-headers="$HOME/android-headers-30" \
   --with-default-hybris-ld-library-path="$android_libs" \
-  --enable-arch=arm64 \
-  --enable-mali-quirks \
-  --enable-property-cache \
-  --enable-experimental \
-  --enable-relocatable-runtime \
-  --disable-debug
-make -C common -j2
-make -C hardware -j2
-make -C common install
-make -C hardware install
+  --enable-arch=arm64 --enable-mali-quirks --enable-property-cache \
+  --enable-experimental --enable-relocatable-runtime --disable-debug
+make -C common -j"$jobs" && make -C hardware -j"$jobs"
+make -C common install && make -C hardware install
 
-# Apply the qualified ZenFox allowlist. Do not apply deferred patches 0009-0011.
-cd "$HOME/Mali_Termux-WSI"
-for patch in \
-  0001-build-gl-shims-for-glibc.patch \
-  0002-match-fallback-pixmap-depth-to-window.patch \
-  0003-include-stdio-for-wayland-server.patch \
-  0004-use-standard-vulkan-gipa-field.patch \
-  0005-fix-glfw-default-context-and-header-path.patch \
-  0006-reset-native-display-cache-after-terminate.patch \
-  0007-version-gles-library-sonames.patch \
-  0008-port-gbm-ahb-to-glibc-hybris.patch \
-  0012-port-opencl-baseline-to-glibc.patch; do
-  git apply --check "$repo/patches/mali-termux-wsi/$patch"
-  git apply "$repo/patches/mali-termux-wsi/$patch"
-done
-git diff --check
-
+git -C "$HOME/Mali_Termux-WSI" apply \
+  "$repo"/patches/mali-termux-wsi/0015-rebase-glibc-stack-on-zenfox-3e23b8c.patch
 common_flags="-O2 -g0 -Wall -fPIC -D_LARGEFILE64_SOURCE"
 common_flags+=" -include $HOME/android-headers-30/android/log.h"
-common_flags+=" -I$HOME/Vulkan-Headers/include"
-common_flags+=" -I$HOME/android-headers-30 -I$spv/include"
+common_flags+=" -I$HOME/Vulkan-Headers/include -I$HOME/android-headers-30 -I$spv/include"
 CFLAGS="$common_flags" CXXFLAGS="$common_flags" \
 LDFLAGS="-L$spv/lib -Wl,-z,noexecstack" \
-  make -j2 GLIBC=1 TARGET=aarch64-linux-gnu PREFIX=/usr \
-    SCANNER=/usr/bin/wayland-scanner BUILD=build-guest \
-    vulkan gles egl gl cl
+  make -C "$HOME/Mali_Termux-WSI" -j"$jobs" GLIBC=1 TARGET=aarch64-linux-gnu \
+  PREFIX=/usr SCANNER="$(command -v wayland-scanner)" BUILD=build-guest \
+  vulkan gbm gles gles1 egl gl glu glut glfw cl vg bcshaders
 
-# Keep the manual build in place and point the launcher at it.
-out="$HOME/Mali_Termux-WSI/build-guest"
-sphal=/vendor/lib64/egl/libGLES_mali.so
-install -Dm755 "$repo/scripts/proot-sphal-run" \
-  /opt/proot-sphal/bin/proot-sphal-run
-cc -std=c11 -O2 "$repo/probes/opencl-baseline.c" \
-  -L"$out" -lOpenCL -ldl -pthread -o "$HOME/opencl-baseline"
-
-run_mali() {
-  LD_LIBRARY_PATH="$out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-    /opt/proot-sphal/bin/proot-sphal-run "$sphal" "$@"
-}
-
-DISPLAY=:0 run_mali glxinfo -B
-OPENCL_SHIM_EXPECTED="$out/libOpenCL.so.1" \
-  run_mali "$HOME/opencl-baseline"
-
-# Vulkan HAL names vary. Replace this value if the file is not readable.
-find /vendor/lib64/hw /odm/lib64/hw -maxdepth 1 -name 'vulkan*.so' -print \
-  2>/dev/null || true
-vulkan_hal=/vendor/lib64/hw/vulkan.mali.so
-if test -r "$vulkan_hal"; then
-  DISPLAY=:0 MALI_ICD_LIB="$vulkan_hal" \
-    run_mali vulkaninfo --summary
-  DISPLAY=:0 MALI_ICD_LIB="$vulkan_hal" \
-    run_mali vkmark --fullscreen --winsys xcb --present-mode fifo
-
-  # Optional uncapped producer throughput, not physical display FPS.
-  DISPLAY=:0 VULKAN_NOVSYNC=1 MALI_ICD_LIB="$vulkan_hal" \
-    run_mali vkmark --fullscreen --winsys xcb --present-mode immediate
-else
-  printf 'Set vulkan_hal to one of the paths listed above, then run Vulkan.\n'
-fi
-
-# Keep the blocking visible demo last.
-DISPLAY=:0 run_mali glxgears -fullscreen -info
+install -Dm755 "$repo/scripts/proot-sphal-run" /opt/proot-sphal/bin/proot-sphal-run
+install -d /opt/proot-sphal/lib/zenfox /opt/proot-sphal/share/zenfox/bc_shaders
+cp -a "$HOME/Mali_Termux-WSI/build-guest"/lib*.so* /opt/proot-sphal/lib/zenfox/
+ln -sfn libGL.so.1 /opt/proot-sphal/lib/zenfox/libGLX.so
+ln -sfn libGL.so.1 /opt/proot-sphal/lib/zenfox/libGLX.so.0
+install -m644 "$HOME/Mali_Termux-WSI/API/Vulkan/bc_shaders/"*.spv \
+  /opt/proot-sphal/share/zenfox/bc_shaders/
 ```
 
-</details>
+The manual target list intentionally omits fake DRM/DRI. If your distro uses
+different library or scanner paths, adjust those paths, not the pinned
+source revisions. [Qualification](docs/QUALIFICATION.md) records what has
+actually been tested.
 
 [Architecture](docs/ARCHITECTURE.md) ·
-[Qualification](docs/QUALIFICATION.md) ·
-[KDE Plasma X11 checkpoint](docs/KDE_X11.md) ·
-[Vulkan and exhaustive build details](docs/VULKAN.md) ·
 [Third-party notices](THIRD_PARTY_NOTICES.md)
