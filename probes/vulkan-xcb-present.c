@@ -65,6 +65,8 @@ int main(int argc, char **argv)
     uint64_t resize_after_frames = 0;
     uint64_t destroy_window_after_frames = 0;
     uint64_t disconnect_x_after_frames = 0;
+    VkPresentModeKHR present_mode = VK_PRESENT_MODE_FIFO_KHR;
+    const char *present_mode_name = "fifo";
     int destroy_window_before_capabilities = 0;
     for (int index = 1; index < argc; ++index) {
         if (strcmp(argv[index], "--hold-ms") == 0 && index + 1 < argc) {
@@ -74,6 +76,17 @@ int main(int argc, char **argv)
             if (frame_count == 0 || frame_count > 100000) {
                 fprintf(stderr, "FAIL stage=arguments option=--frames value=%llu\n",
                         (unsigned long long)frame_count);
+                return 2;
+            }
+        } else if (strcmp(argv[index], "--present-mode") == 0 && index + 1 < argc) {
+            present_mode_name = argv[++index];
+            if (strcmp(present_mode_name, "mailbox") == 0)
+                present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
+            else if (strcmp(present_mode_name, "immediate") == 0)
+                present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+            else if (strcmp(present_mode_name, "fifo") != 0) {
+                fprintf(stderr, "FAIL stage=arguments option=--present-mode value=%s\n",
+                        present_mode_name);
                 return 2;
             }
         } else if (strcmp(argv[index], "--create-destroy-cycles") == 0 &&
@@ -124,6 +137,7 @@ int main(int argc, char **argv)
         } else {
             fprintf(stderr,
                     "usage: %s [--hold-ms MILLISECONDS] [--frames COUNT] "
+                    "[--present-mode fifo|mailbox|immediate] "
                     "[--create-destroy-cycles COUNT] "
                     "[--resize-after-frames COUNT] "
                     "[--destroy-window-before-capabilities] "
@@ -345,6 +359,21 @@ int main(int argc, char **argv)
     }
     VkSurfaceFormatKHR format = formats[0];
     free(formats);
+    uint32_t mode_count = 0;
+    CHECK_VK(vkGetPhysicalDeviceSurfacePresentModesKHR(
+                 physical, surface, &mode_count, NULL), "count-present-modes");
+    VkPresentModeKHR *modes = calloc(mode_count, sizeof(*modes));
+    CHECK_VK(vkGetPhysicalDeviceSurfacePresentModesKHR(
+                 physical, surface, &mode_count, modes), "present-modes");
+    int mode_supported = 0;
+    for (uint32_t i = 0; i < mode_count; ++i)
+        mode_supported |= modes[i] == present_mode;
+    free(modes);
+    if (!mode_supported) {
+        fprintf(stderr, "FAIL stage=present-mode unsupported=%s\n", present_mode_name);
+        return 1;
+    }
+    printf("PASS stage=present-mode mode=%s\n", present_mode_name);
     VkExtent2D extent = capabilities.currentExtent;
     uint32_t image_count = capabilities.minImageCount;
     if (image_count < 2)
@@ -366,7 +395,7 @@ int main(int argc, char **argv)
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = capabilities.currentTransform,
         .compositeAlpha = alpha,
-        .presentMode = VK_PRESENT_MODE_FIFO_KHR,
+        .presentMode = present_mode,
         .clipped = VK_TRUE,
     };
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;

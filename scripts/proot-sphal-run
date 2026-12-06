@@ -49,6 +49,10 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 bridge=$root/lib
 zenfox=$bridge/zenfox
+if [ -d "$root/share/zenfox/bc_shaders" ]; then
+    VKDT_SHADER_DIR=${VKDT_SHADER_DIR:-$root/share/zenfox/bc_shaders}
+    export VKDT_SHADER_DIR
+fi
 
 # PRoot may inherit Termux's PATH; never execute Android binaries as guest tools.
 guest_path=
@@ -71,6 +75,9 @@ export LD_LIBRARY_PATH="$zenfox:$bridge${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # shortcut: immutable RGBA8 rejects BGRA uploads; re-enable texture storage after the GLX probe passes.
 : "${GLX_HIDE_EXT=GL_ARB_texture_storage}"
 export GLX_HIDE_EXT
+# shortcut: GLX loaders hide their API imports; use ES3 until per-app capability detection is reliable.
+: "${GLX_DEFAULT_ES=3}"
+export GLX_DEFAULT_ES
 export HYBRIS_TLS_PRELOAD="$sphal"
 export HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS="${HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS:-1}"
 export HYBRIS_SKIP_BIONIC_PROPERTY_INIT="${HYBRIS_SKIP_BIONIC_PROPERTY_INIT:-1}"

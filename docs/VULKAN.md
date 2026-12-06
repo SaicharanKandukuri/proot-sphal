@@ -103,6 +103,12 @@ MALI_ICD_LIB=/vendor/lib64/hw/vulkan.mali.so \
   /opt/proot-sphal-candidate/libexec/vulkan-thread-lifecycle 1 5
 ```
 
+For isolated present-mode checks with the same XCB clear workload, use
+`vulkan-xcb-present --frames 150 --hold-ms 0 --present-mode mailbox` or
+`--present-mode immediate`. `VULKAN_NOVSYNC=1` overrides the requested mode
+to immediate inside ZenFox; keep it unset when checking mailbox. The printed
+FPS is application present-call throughput, not displayed frames.
+
 Use fullscreen FIFO for qualified `vkmark` presentation:
 
 ```sh
@@ -123,6 +129,28 @@ DISPLAY=:0 VULKAN_NOVSYNC=1 \
 ```
 
 Its reported rate is not physical display FPS.
+
+For the source-built vkmark used in the XCB qualification, build
+[`vkmark`](https://github.com/vkmark/vkmark) at
+`83a128d65b1adddfacb4fa2e555a7e90817a7266` in an AArch64 Ubuntu 22.04
+environment with `meson`, `ninja`, `libvulkan-dev`, `libglm-dev`,
+`libassimp-dev`, `libxcb1-dev`, and `libxcb-icccm4-dev`:
+
+```sh
+git clone https://github.com/vkmark/vkmark.git
+cd vkmark
+git checkout --detach 83a128d65b1adddfacb4fa2e555a7e90817a7266
+meson setup build -Dxcb=true -Dwayland=false -Dkms=false -Dbuildtype=release
+ninja -C build -j"$(nproc)" src/vkmark src/xcb.so
+DISPLAY=:0 MALI_ICD_LIB=/vendor/lib64/hw/vulkan.mali.so \
+  /opt/proot-sphal-candidate/bin/proot-sphal-run /vendor/lib64/egl/libGLES_mali.so \
+  build/src/vkmark --winsys-dir=build/src --data-dir=data --winsys xcb \
+  --fullscreen --present-mode mailbox -b cube:duration=5.0
+```
+
+Use `--present-mode immediate` for the uncapped comparison, or set
+`VULKAN_NOVSYNC=1` with `--present-mode fifo` to check ZenFox's override.
+The HAL filename and guest library availability are device-specific.
 
 ## Boundaries
 

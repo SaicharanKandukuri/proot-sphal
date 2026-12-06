@@ -38,7 +38,8 @@ jobs:
             libGLU.so.1:libGLU.so.1 \
             libglut.so.3:libglut.so.3 \
             libglfw.so.3:libglfw.so.3 \
-            libOpenCL.so.1:libOpenCL.so.1; do
+            libOpenCL.so.1:libOpenCL.so.1 \
+            libOpenVG.so.1:libOpenVG.so.1; do
             file=${spec%%:*}
             soname=${spec#*:}
             readelf -h "$zenfox/$file" | grep -Eq 'Machine:.*AArch64'
@@ -48,18 +49,19 @@ jobs:
           test ! -e "$zenfox/libdrm.so.2"
           test ! -e "$zenfox/ahb_drv_video.so"
           test ! -d "$root/share/vulkan"
+          test "$(find "$root/share/zenfox/bc_shaders" -maxdepth 1 -name '*.spv' -type f | wc -l)" -eq 16
           test -x "$root/libexec/opencl-baseline"
           readelf -dW "$root/libexec/opencl-baseline" | \
             grep -Eq 'Library (RPATH|RUNPATH): \[\$ORIGIN/../lib/zenfox\]'
           diff -u \
             <(printf '%s\n' libEGL.so.1 libGL.so.1 libGLESv1_CM.so.1 \
-              libGLESv2.so.2 libGLU.so.1 libOpenCL.so.1 libgbm.so.1 \
+              libGLESv2.so.2 libGLU.so.1 libOpenCL.so.1 libOpenVG.so.1 libgbm.so.1 \
               libglfw.so.3 libglut.so.3 libvulkan.so.1 | sort) \
             <(find "$zenfox" -maxdepth 1 -type f -printf '%f\n' | sort)
           diff -u \
             <(printf '%s\n' libEGL.so libGL.so libGLESv1_CM.so libGLESv2.so \
               libGLESv3.so libGLESv3.so.3 libGLU.so libGLX.so libGLX.so.0 \
-              libOpenCL.so libgbm.so libglfw.so libglut.so libvulkan.so | sort) \
+              libOpenCL.so libOpenVG.so libgbm.so libglfw.so libglut.so libvulkan.so | sort) \
             <(find "$zenfox" -maxdepth 1 -type l -printf '%f\n' | sort)
       - name: Package guest runtime
         if: github.event_name != 'pull_request'

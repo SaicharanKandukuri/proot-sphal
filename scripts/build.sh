@@ -64,15 +64,7 @@ done
 git -C "$output/src/libhybris" diff --check
 
 zenfox_patches=(
-    0001-build-gl-shims-for-glibc.patch
-    0002-match-fallback-pixmap-depth-to-window.patch
-    0003-include-stdio-for-wayland-server.patch
-    0004-use-standard-vulkan-gipa-field.patch
-    0005-fix-glfw-default-context-and-header-path.patch
-    0006-reset-native-display-cache-after-terminate.patch
-    0007-version-gles-library-sonames.patch
-    0008-port-gbm-ahb-to-glibc-hybris.patch
-    0012-port-opencl-baseline-to-glibc.patch
+    0015-rebase-glibc-stack-on-zenfox-3e23b8c.patch
 )
 for patch_name in "${zenfox_patches[@]}"; do
     patch=$repo_root/patches/mali-termux-wsi/$patch_name
@@ -152,7 +144,19 @@ docker run --rm --platform linux/arm64 \
             make -C /work/src/mali_termux_wsi -j"$(nproc)" \
                 GLIBC=1 TARGET=aarch64-linux-gnu PREFIX=/usr \
                 SCANNER=/usr/bin/wayland-scanner \
-                vulkan gbm gles gles1 egl gl glu glut glfw cl
+                vulkan gbm gles gles1 egl gl glu glut glfw cl vg \
+                build/bc_glsl/stamp
+
+        shader_dir=/work/src/mali_termux_wsi/API/Vulkan/bc_shaders
+        install -d "$shader_dir"
+        for shader in /work/src/mali_termux_wsi/build/bc_glsl/*.comp; do
+            name=${shader##*/}
+            output=$shader_dir/${name%.comp}.spv
+            glslangValidator -V --target-env vulkan1.1 "$shader" -o "$output" >/dev/null
+            spirv-opt -O "$output" -o "$output.opt"
+            mv "$output.opt" "$output"
+            spirv-val "$output"
+        done
 
         zenfox=$prefix/lib/zenfox
         install -m 0755 /work/src/mali_termux_wsi/build/libvulkan.so.1 "$zenfox/"
@@ -165,6 +169,10 @@ docker run --rm --platform linux/arm64 \
         install -m 0755 /work/src/mali_termux_wsi/build/libglut.so.3 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libglfw.so.3 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libOpenCL.so.1 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libOpenVG.so.1 "$zenfox/"
+        install -d "$prefix/share/zenfox/bc_shaders"
+        install -m 0644 /work/src/mali_termux_wsi/API/Vulkan/bc_shaders/*.spv \
+            "$prefix/share/zenfox/bc_shaders/"
 
         ln -s libvulkan.so.1 "$zenfox/libvulkan.so"
         ln -s libgbm.so.1 "$zenfox/libgbm.so"
@@ -180,6 +188,7 @@ docker run --rm --platform linux/arm64 \
         ln -s libglut.so.3 "$zenfox/libglut.so"
         ln -s libglfw.so.3 "$zenfox/libglfw.so"
         ln -s libOpenCL.so.1 "$zenfox/libOpenCL.so"
+        ln -s libOpenVG.so.1 "$zenfox/libOpenVG.so"
 
         loader_symbols=$(nm -D --defined-only "$zenfox/libvulkan.so.1" |
             awk "{ print \$3 }" | sed "s/@.*//")
@@ -237,14 +246,29 @@ docker run --rm --platform linux/arm64 \
             -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
             -o "$prefix/libexec/gbm-egl-lifecycle"
         cc -std=c11 -D_GNU_SOURCE -O2 -g0 -Wall -Wextra -Werror \
+            -ffile-prefix-map=/work=. /repo/probes/egl-gles-versions.c \
+            -L"$zenfox" -lEGL -lGLESv2 -ldl \
+            -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
+            -o "$prefix/libexec/egl-gles-versions"
+        cc -std=c11 -D_GNU_SOURCE -O2 -g0 -Wall -Wextra -Werror \
             -ffile-prefix-map=/work=. /repo/probes/glu-glut-visible.c \
             -L"$zenfox" -lglut -lGLU -lGL -lEGL -ldl -lm \
             -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
             -o "$prefix/libexec/glu-glut-visible"
+        cc -std=c11 -O2 -g0 -Wall -Wextra -Werror \
+            -ffile-prefix-map=/work=. /repo/probes/glx-core-draw.c \
+            -L"$zenfox" -lGL -lEGL -lX11 \
+            -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
+            -o "$prefix/libexec/glx-core-draw"
+        cc -std=c11 -O2 -g0 -Wall -Wextra -Werror \
+            -ffile-prefix-map=/work=. /repo/probes/glx-compat-draw.c \
+            -L"$zenfox" -lGL -lEGL -lX11 \
+            -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
+            -o "$prefix/libexec/glx-compat-draw"
         cc -std=c11 -D_GNU_SOURCE -O2 -g0 -Wall -Wextra -Werror \
             -ffile-prefix-map=/work=. \
             -I/work/src/mali_termux_wsi/src/glfw /repo/probes/glfw-visible.c \
-            -L"$zenfox" -lglfw -lGL -lEGL -ldl \
+            -L"$zenfox" -lglfw -lGL -lEGL -lxcb -ldl \
             -Wl,-rpath,'\''$ORIGIN/../lib/zenfox'\'' -Wl,-z,noexecstack \
             -o "$prefix/libexec/glfw-visible"
 
@@ -269,6 +293,7 @@ docker run --rm --platform linux/arm64 \
             [libglut.so.3]=libglut.so.3
             [libglfw.so.3]=libglfw.so.3
             [libOpenCL.so.1]=libOpenCL.so.1
+            [libOpenVG.so.1]=libOpenVG.so.1
         )
         for file in "${!sonames[@]}"; do
             elf=$zenfox/$file
@@ -336,11 +361,17 @@ for required in \
     lib/zenfox/libglut.so.3 \
     lib/zenfox/libglfw.so.3 \
     lib/zenfox/libOpenCL.so.1 \
+    lib/zenfox/libOpenVG.so.1 \
+    share/zenfox/bc_shaders/bc1_dec.spv \
+    share/zenfox/bc_shaders/bc7_enc.spv \
     libexec/vulkan-thread-lifecycle \
     libexec/vulkan-xcb-present \
     libexec/opencl-baseline \
     libexec/gbm-egl-lifecycle \
+    libexec/egl-gles-versions \
     libexec/glu-glut-visible \
+    libexec/glx-core-draw \
+    libexec/glx-compat-draw \
     libexec/glfw-visible \
     share/doc/proot-sphal/THIRD_PARTY_NOTICES.md \
     share/doc/proot-sphal/source-lock.json \

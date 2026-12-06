@@ -10,6 +10,7 @@ if (($# > 1)) || { (($# == 1)) && [[ $1 != --kde ]]; }; then
     exit 2
 fi
 build_kde=${1:-}
+jobs=$(nproc)
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 lock=$repo/build/source-lock.json
 
@@ -30,7 +31,7 @@ apt-get update
 # Keep the compiler dependencies aligned with build/Dockerfile.arm64.
 apt-get install -y --no-install-recommends \
     autoconf automake bison build-essential ca-certificates clang cmake flex \
-    freeglut3-dev gettext git libdrm-dev libelf-dev libexpat1-dev libgbm-dev \
+    freeglut3-dev gettext git glslang-tools libdrm-dev libelf-dev libexpat1-dev libgbm-dev \
     libgl-dev libgles-dev libglu1-mesa-dev libtool libvulkan-dev \
     libwayland-bin libwayland-dev libwayland-egl-backend-dev \
     libx11-dev libx11-xcb-dev libxdamage-dev libxfixes-dev libxrandr-dev \
@@ -128,15 +129,14 @@ done
 apply_patches "$HOME/libhybris" .proot-sphal-setup \
     "$repo"/patches/libhybris/*.patch
 apply_patches "$HOME/Mali_Termux-WSI" .proot-sphal-setup \
-    "$repo"/patches/mali-termux-wsi/000{1,2,3,4,5,6,7,8}-*.patch \
-    "$repo"/patches/mali-termux-wsi/0012-*.patch
+    "$repo"/patches/mali-termux-wsi/0015-*.patch
 
 spv=$HOME/.local/spirv-cross
 cmake -S "$HOME/SPIRV-Cross" -B "$HOME/SPIRV-Cross/build-proot" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$spv" \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DSPIRV_CROSS_CLI=OFF \
     -DSPIRV_CROSS_ENABLE_TESTS=OFF -DSPIRV_CROSS_SHARED=OFF -DSPIRV_CROSS_STATIC=ON
-cmake --build "$HOME/SPIRV-Cross/build-proot" --parallel 2
+cmake --build "$HOME/SPIRV-Cross/build-proot" --parallel "$jobs"
 cmake --install "$HOME/SPIRV-Cross/build-proot"
 
 android_libs=/system/lib64:/system_ext/lib64:/product/lib64
@@ -149,8 +149,8 @@ cd "$HOME/libhybris/hybris"
     --with-default-hybris-ld-library-path="$android_libs" \
     --enable-arch=arm64 --enable-mali-quirks --enable-property-cache \
     --enable-experimental --enable-relocatable-runtime --disable-debug
-make -C common -j2
-make -C hardware -j2
+make -C common -j"$jobs"
+make -C hardware -j"$jobs"
 make -C common install
 make -C hardware install
 
@@ -159,16 +159,34 @@ common_flags+=" -include $HOME/android-headers-30/android/log.h"
 common_flags+=" -I$HOME/Vulkan-Headers/include -I$HOME/android-headers-30 -I$spv/include"
 CFLAGS="$common_flags" CXXFLAGS="$common_flags" \
 LDFLAGS="-L$spv/lib -Wl,-z,noexecstack" \
-    make -C "$HOME/Mali_Termux-WSI" -j2 GLIBC=1 TARGET=aarch64-linux-gnu \
+    make -C "$HOME/Mali_Termux-WSI" -j"$jobs" GLIBC=1 TARGET=aarch64-linux-gnu \
         PREFIX=/usr SCANNER=/usr/bin/wayland-scanner BUILD=build-guest \
-        vulkan gbm gles gles1 egl gl glu glut glfw cl
+        vulkan gbm gles gles1 egl gl glu glut glfw cl vg \
+        build-guest/bc_glsl/stamp
+
+shader_dir=$HOME/Mali_Termux-WSI/API/Vulkan/bc_shaders
+install -d "$shader_dir"
+export shader_dir
+# Variables expand in the child shell.
+# shellcheck disable=SC2016
+printf '%s\0' "$HOME"/Mali_Termux-WSI/build-guest/bc_glsl/*.comp |
+    xargs -0 -n1 -P "$jobs" sh -ec '
+        shader=$1
+        name=${shader##*/}
+        output=$shader_dir/${name%.comp}.spv
+        glslangValidator -V --target-env vulkan1.1 "$shader" -o "$output" >/dev/null
+        spirv-opt -O "$output" -o "$output.opt"
+        mv "$output.opt" "$output"
+        spirv-val "$output"
+    ' sh
 
 out=$HOME/Mali_Termux-WSI/build-guest
 zenfox=/opt/proot-sphal/lib/zenfox
 install -d /opt/proot-sphal/bin "$zenfox"
 install -m 0755 "$repo/scripts/proot-sphal-run" /opt/proot-sphal/bin/
 for lib in libvulkan.so.1 libgbm.so.1 libGLESv2.so.2 libGLESv1_CM.so.1 \
-    libEGL.so.1 libGL.so.1 libGLU.so.1 libglut.so.3 libglfw.so.3 libOpenCL.so.1; do
+    libEGL.so.1 libGL.so.1 libGLU.so.1 libglut.so.3 libglfw.so.3 \
+    libOpenCL.so.1 libOpenVG.so.1; do
     install -m 0755 "$out/$lib" "$zenfox/"
 done
 for link in \
@@ -177,9 +195,13 @@ for link in \
     libGLESv3.so.3:libGLESv2.so.2 libGLESv1_CM.so:libGLESv1_CM.so.1 \
     libEGL.so:libEGL.so.1 libGL.so:libGL.so.1 libGLX.so:libGL.so.1 \
     libGLX.so.0:libGL.so.1 libGLU.so:libGLU.so.1 libglut.so:libglut.so.3 \
-    libglfw.so:libglfw.so.3 libOpenCL.so:libOpenCL.so.1; do
+    libglfw.so:libglfw.so.3 libOpenCL.so:libOpenCL.so.1 \
+    libOpenVG.so:libOpenVG.so.1; do
     ln -sfn "${link#*:}" "$zenfox/${link%%:*}"
 done
+install -d /opt/proot-sphal/share/zenfox/bc_shaders
+install -m 0644 "$HOME"/Mali_Termux-WSI/API/Vulkan/bc_shaders/*.spv \
+    /opt/proot-sphal/share/zenfox/bc_shaders/
 
 if [[ $build_kde == --kde ]]; then
     apt-get install -y plasma-desktop plasma-session-x11 kwin-x11 dbus-x11 xterm
@@ -196,7 +218,7 @@ if [[ $build_kde == --kde ]]; then
         "$repo"/patches/mali-kwin/*.patch
     CFLAGS="$common_flags" CXXFLAGS="$common_flags" \
     LDFLAGS="-L$spv/lib -Wl,-z,noexecstack" \
-        make -C "$HOME/Mali_Termux-WSI-kwin" -j2 GLIBC=1 TARGET=aarch64-linux-gnu \
+        make -C "$HOME/Mali_Termux-WSI-kwin" -j"$jobs" GLIBC=1 TARGET=aarch64-linux-gnu \
             PREFIX=/usr SCANNER=/usr/bin/wayland-scanner BUILD=build-guest gl egl
 
     source_checkout kwin-x11 "$HOME/kwin-x11-tfp" \
@@ -206,7 +228,7 @@ if [[ $build_kde == --kde ]]; then
     cmake -S "$HOME/kwin-x11-tfp" -B "$HOME/kwin-x11-tfp/build" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
         -DBUILD_TESTING=OFF -DKWIN_BUILD_KCMS=OFF
-    cmake --build "$HOME/kwin-x11-tfp/build" --target kwin_x11 --parallel 2
+    cmake --build "$HOME/kwin-x11-tfp/build" --target kwin_x11 --parallel "$jobs"
     install -m 0755 "$repo/scripts/launch-kde.sh" "$repo/scripts/launch-kwin.sh" /opt/proot-sphal/bin/
 fi
 

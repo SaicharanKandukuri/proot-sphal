@@ -1,0 +1,1808 @@
+From: uDroid graphics runtime
+Subject: [PATCH] glibc: carry SPHAL guest adaptations on ZenFox 3e23b8c
+
+Rebase the qualified glibc loader, X11, GBM, GLES, OpenCL and GLX
+adaptations onto ZenFox 3e23b8c. Keep its new buffer registry and OpenVG
+work while handling glibc's versioned libc symbols in the Vulkan C++ check.
+
+diff --git a/API/CL/Include/cl.map b/API/CL/Include/cl.map
+index 2b9dba3..e06a18f 100644
+--- a/API/CL/Include/cl.map
++++ b/API/CL/Include/cl.map
+@@ -66,70 +66,6 @@ OPENCL_1.0 {
+     clEnqueueWaitForEvents;
+     clEnqueueBarrier;
+     clGetExtensionFunctionAddress;
++  local:
++    *;
+ };
+-OPENCL_1.1 {
+-  global:
+-    clCreateSubBuffer;
+-    clSetMemObjectDestructorCallback;
+-    clCreateUserEvent;
+-    clSetUserEventStatus;
+-    clSetEventCallback;
+-    clEnqueueReadBufferRect;
+-    clEnqueueWriteBufferRect;
+-    clEnqueueCopyBufferRect;
+-} OPENCL_1.0;
+-OPENCL_1.2 {
+-  global:
+-    clCreateSubDevices;
+-    clRetainDevice;
+-    clReleaseDevice;
+-    clCreateImage;
+-    clCreateProgramWithBuiltInKernels;
+-    clCompileProgram;
+-    clLinkProgram;
+-    clUnloadPlatformCompiler;
+-    clGetKernelArgInfo;
+-    clEnqueueFillBuffer;
+-    clEnqueueFillImage;
+-    clEnqueueMigrateMemObjects;
+-    clEnqueueMarkerWithWaitList;
+-    clEnqueueBarrierWithWaitList;
+-    clGetExtensionFunctionAddressForPlatform;
+-} OPENCL_1.1;
+-OPENCL_2.0 {
+-  global:
+-    clCreateCommandQueueWithProperties;
+-    clCreatePipe;
+-    clGetPipeInfo;
+-    clSVMAlloc;
+-    clSVMFree;
+-    clCreateSamplerWithProperties;
+-    clSetKernelArgSVMPointer;
+-    clSetKernelExecInfo;
+-    clEnqueueSVMFree;
+-    clEnqueueSVMMemcpy;
+-    clEnqueueSVMMemFill;
+-    clEnqueueSVMMap;
+-    clEnqueueSVMUnmap;
+-} OPENCL_1.2;
+-OPENCL_2.1 {
+-  global:
+-    clSetDefaultDeviceCommandQueue;
+-    clGetDeviceAndHostTimer;
+-    clGetHostTimer;
+-    clCreateProgramWithIL;
+-    clCloneKernel;
+-    clGetKernelSubGroupInfo;
+-    clEnqueueSVMMigrateMem;
+-} OPENCL_2.0;
+-OPENCL_2.2 {
+-  global:
+-    clSetProgramReleaseCallback;
+-    clSetProgramSpecializationConstant;
+-} OPENCL_2.1;
+-OPENCL_3.0 {
+-  global:
+-    clCreateBufferWithProperties;
+-    clCreateImageWithProperties;
+-    clSetContextDestructorCallback;
+-} OPENCL_2.2;
+diff --git a/API/CL/Include/cl_list.h b/API/CL/Include/cl_list.h
+index 0d3ea60..c3a3731 100644
+--- a/API/CL/Include/cl_list.h
++++ b/API/CL/Include/cl_list.h
+@@ -1,122 +1,70 @@
+-X(clBuildProgram)
+-X(clCloneKernel)
+-X(clCompileProgram)
+-X(clCreateBuffer)
+-X(clCreateBufferWithProperties)
+-X(clCreateCommandQueue)
+-X(clCreateCommandQueueWithProperties)
+-X(clCreateCommandQueueWithPropertiesKHR)
++/* OpenCL 1.0 core-compute ABI.
++ * Provider qualification: /vendor/lib64/egl/libGLES_mali.so.
++ * Keep optional GL/EGL interop, vendor extensions, and later API tiers out of
++ * this fail-fast baseline until they have separate qualification. */
++X(clGetPlatformIDs)
++X(clGetPlatformInfo)
++X(clGetDeviceIDs)
++X(clGetDeviceInfo)
+ X(clCreateContext)
+ X(clCreateContextFromType)
+-X(clCreateFromEGLImageKHR)
+-X(clCreateImage)
++X(clRetainContext)
++X(clReleaseContext)
++X(clGetContextInfo)
++X(clCreateCommandQueue)
++X(clRetainCommandQueue)
++X(clReleaseCommandQueue)
++X(clGetCommandQueueInfo)
++X(clSetCommandQueueProperty)
++X(clCreateBuffer)
+ X(clCreateImage2D)
+ X(clCreateImage3D)
+-X(clCreateImageWithProperties)
++X(clRetainMemObject)
++X(clReleaseMemObject)
++X(clGetSupportedImageFormats)
++X(clGetMemObjectInfo)
++X(clGetImageInfo)
++X(clCreateSampler)
++X(clRetainSampler)
++X(clReleaseSampler)
++X(clGetSamplerInfo)
++X(clCreateProgramWithSource)
++X(clCreateProgramWithBinary)
++X(clRetainProgram)
++X(clReleaseProgram)
++X(clBuildProgram)
++X(clUnloadCompiler)
++X(clGetProgramInfo)
++X(clGetProgramBuildInfo)
+ X(clCreateKernel)
+ X(clCreateKernelsInProgram)
+-X(clCreatePipe)
+-X(clCreateProgramWithBinary)
+-X(clCreateProgramWithBuiltInKernels)
+-X(clCreateProgramWithIL)
+-X(clCreateProgramWithILKHR)
+-X(clCreateProgramWithSource)
+-X(clCreateSampler)
+-X(clCreateSamplerWithProperties)
+-X(clCreateSubBuffer)
+-X(clCreateSubDevices)
+-X(clCreateUserEvent)
+-X(clEnqueueAcquireEGLObjectsKHR)
+-X(clEnqueueBarrier)
+-X(clEnqueueBarrierWithWaitList)
++X(clRetainKernel)
++X(clReleaseKernel)
++X(clSetKernelArg)
++X(clGetKernelInfo)
++X(clGetKernelWorkGroupInfo)
++X(clWaitForEvents)
++X(clGetEventInfo)
++X(clRetainEvent)
++X(clReleaseEvent)
++X(clGetEventProfilingInfo)
++X(clFlush)
++X(clFinish)
++X(clEnqueueReadBuffer)
++X(clEnqueueWriteBuffer)
+ X(clEnqueueCopyBuffer)
+-X(clEnqueueCopyBufferRect)
+-X(clEnqueueCopyBufferToImage)
++X(clEnqueueReadImage)
++X(clEnqueueWriteImage)
+ X(clEnqueueCopyImage)
+ X(clEnqueueCopyImageToBuffer)
+-X(clEnqueueFillBuffer)
+-X(clEnqueueFillImage)
++X(clEnqueueCopyBufferToImage)
+ X(clEnqueueMapBuffer)
+ X(clEnqueueMapImage)
+-X(clEnqueueMarker)
+-X(clEnqueueMarkerWithWaitList)
+-X(clEnqueueMigrateMemObjects)
++X(clEnqueueUnmapMemObject)
+ X(clEnqueueNDRangeKernel)
+-X(clEnqueueNativeKernel)
+-X(clEnqueueReadBuffer)
+-X(clEnqueueReadBufferRect)
+-X(clEnqueueReadImage)
+-X(clEnqueueReleaseEGLObjectsKHR)
+-X(clEnqueueSVMFree)
+-X(clEnqueueSVMMap)
+-X(clEnqueueSVMMemFill)
+-X(clEnqueueSVMMemcpy)
+-X(clEnqueueSVMMigrateMem)
+-X(clEnqueueSVMUnmap)
+ X(clEnqueueTask)
+-X(clEnqueueUnmapMemObject)
++X(clEnqueueNativeKernel)
++X(clEnqueueMarker)
+ X(clEnqueueWaitForEvents)
+-X(clEnqueueWriteBuffer)
+-X(clEnqueueWriteBufferRect)
+-X(clEnqueueWriteImage)
+-X(clFinish)
+-X(clFlush)
+-X(clGetCommandQueueInfo)
+-X(clGetContextInfo)
+-X(clGetDeviceAndHostTimer)
+-X(clGetDeviceIDs)
+-X(clGetDeviceInfo)
+-X(clGetEventInfo)
+-X(clGetEventProfilingInfo)
++X(clEnqueueBarrier)
+ X(clGetExtensionFunctionAddress)
+-X(clGetExtensionFunctionAddressForPlatform)
+-X(clGetHostTimer)
+-X(clGetImageInfo)
+-X(clGetKernelArgInfo)
+-X(clGetKernelInfo)
+-X(clGetKernelSubGroupInfo)
+-X(clGetKernelSubGroupInfoKHR)
+-X(clGetKernelWorkGroupInfo)
+-X(clGetMemObjectInfo)
+-X(clGetPipeInfo)
+-X(clGetPlatformIDs)
+-X(clGetPlatformInfo)
+-X(clGetProgramBuildInfo)
+-X(clGetProgramInfo)
+-X(clGetSamplerInfo)
+-X(clGetSupportedImageFormats)
+-X(clIcdGetPlatformIDsKHR)
+-X(clImportMemoryARM)
+-X(clLinkProgram)
+-X(clReleaseCommandQueue)
+-X(clReleaseContext)
+-X(clReleaseDevice)
+-X(clReleaseEvent)
+-X(clReleaseKernel)
+-X(clReleaseMemObject)
+-X(clReleaseProgram)
+-X(clReleaseSampler)
+-X(clRetainCommandQueue)
+-X(clRetainContext)
+-X(clRetainDevice)
+-X(clRetainEvent)
+-X(clRetainKernel)
+-X(clRetainMemObject)
+-X(clRetainProgram)
+-X(clRetainSampler)
+-X(clSVMAlloc)
+-X(clSVMFree)
+-X(clSetCommandQueueProperty)
+-X(clSetContextDestructorCallback)
+-X(clSetDefaultDeviceCommandQueue)
+-X(clSetEventCallback)
+-X(clSetKernelArg)
+-X(clSetKernelArgSVMPointer)
+-X(clSetKernelExecInfo)
+-X(clSetMemObjectDestructorCallback)
+-X(clSetProgramReleaseCallback)
+-X(clSetProgramSpecializationConstant)
+-X(clSetUserEventStatus)
+-X(clUnloadCompiler)
+-X(clUnloadPlatformCompiler)
+-X(clWaitForEvents)
+diff --git a/API/CL/Scripts/libOpenCL_shim.c b/API/CL/Scripts/libOpenCL_shim.c
+index a0b4416..12e08c3 100644
+--- a/API/CL/Scripts/libOpenCL_shim.c
++++ b/API/CL/Scripts/libOpenCL_shim.c
+@@ -2,7 +2,9 @@
+  * libOpenCL_shim.c - libOpenCL.so.1 for Mali: AArch64 trampolines to cl* in libGLES_mali.so (SPHAL).
+  * Regular OpenCL apps (clinfo, pyopencl, ffmpeg...) see the driver without an ICD loader.
+  */
++#ifndef _GNU_SOURCE
+ #define _GNU_SOURCE
++#endif
+ #include "mali_sphal.h"
+ #include <stdlib.h>
+ #include <string.h>
+@@ -17,9 +19,10 @@
+ #define HIDDEN __attribute__((visibility("hidden")))
+ 
+ #define X(n) HIDDEN void* p_##n;
+-#include "cl_list.h"
++#include "../Include/cl_list.h"
+ #undef X
+ 
++#ifndef CL_SHIM_TEST
+ #define X(n)                                              \
+     EXPORT __attribute__((naked)) void n(void) {          \
+         __asm__ volatile(                                 \
+@@ -27,14 +30,63 @@
+             "ldr  x16, [x16, #:lo12:p_" #n "]\n\t"        \
+             "br   x16\n");                                \
+     }
+-#include "cl_list.h"
++#include "../Include/cl_list.h"
+ #undef X
++#endif
++
++typedef void* (*cl_resolve_fn)(void*, const char*);
++
++static const char* cl_provider_path(void) {
++#ifdef SHIM_GLIBC
++    const char* path = getenv("HYBRIS_TLS_PRELOAD");
++    if (!path || !*path) return NULL;
++    if (strncmp(path, "/vendor/", 8) && strncmp(path, "/odm/", 5)) return NULL;
++    return path;
++#else
++    return MALI_SPHAL_DEFAULT;
++#endif
++}
++
++static const char* cl_resolve_all(void* handle, cl_resolve_fn resolve) {
++#define X(n) do { p_##n = resolve(handle, #n); if (!p_##n) return #n; } while (0);
++#include "../Include/cl_list.h"
++#undef X
++    return NULL;
++}
++
++#ifdef CL_SHIM_TEST
++EXPORT const char* cl_shim_test_resolve(void* handle, cl_resolve_fn resolve) {
++    return cl_resolve_all(handle, resolve);
++}
++EXPORT const char* cl_shim_test_provider(void) {
++    return cl_provider_path();
++}
++#else
++
++__attribute__((noreturn))
++static void cl_shim_fatal(const char* provider, const char* detail) {
++    fprintf(stderr, "[cl-shim] provider %s: %s\n",
++            provider ? provider : "<unset>", detail);
++    abort();
++}
+ 
+ __attribute__((constructor))
+ static void cl_shim_init(void) {
+-    void* h = mali_sphal_load(MALI_SPHAL_DEFAULT);
+-    if (!h) { fprintf(stderr, "[cl-shim] failed to load Mali driver\n"); return; }
+-#define X(n) p_##n = dlsym(h, #n);
+-#include "cl_list.h"
+-#undef X
++    const char* provider = cl_provider_path();
++    if (!provider)
++        cl_shim_fatal(NULL, "HYBRIS_TLS_PRELOAD must name an absolute /vendor or /odm provider");
++    void* h = mali_sphal_load(provider);
++    if (!h) {
++        char message[512];
++        snprintf(message, sizeof message, "load failed: %s", shim_dlerror());
++        cl_shim_fatal(provider, message);
++    }
++    const char* missing = cl_resolve_all(h, shim_dlsym);
++    if (missing) {
++        char message[512];
++        snprintf(message, sizeof message, "missing required OpenCL 1.0 symbol %s: %s",
++                 missing, shim_dlerror());
++        cl_shim_fatal(provider, message);
++    }
+ }
++#endif
+diff --git a/API/EGL/GBM/Scripts/libgbm_ahb.c b/API/EGL/GBM/Scripts/libgbm_ahb.c
+index d3b5755..f0a3582 100644
+--- a/API/EGL/GBM/Scripts/libgbm_ahb.c
++++ b/API/EGL/GBM/Scripts/libgbm_ahb.c
+@@ -7,7 +7,11 @@
+ #include <string.h>
+ #include <unistd.h>
+ #include <stdio.h>
++#include <pthread.h>
+ #include <android/hardware_buffer.h>
++#ifdef SHIM_GLIBC
++#include "shim_dl.h"
++#endif
+ 
+ struct gbm_device { int fd; };
+ struct gbm_bo {
+@@ -22,8 +26,50 @@ struct gbm_bo {
+ typedef void* (*to_anwb_fn)(AHardwareBuffer*);
+ typedef struct { int version, numFds, numInts; int data[]; } nh_t;
+ typedef const nh_t* (*gnh_fn)(const AHardwareBuffer*);
++#ifndef SHIM_GLIBC
+ static to_anwb_fn to_anwb;
+ static gnh_fn get_nh;
++#else
++typedef int (*ahb_alloc_fn)(const AHardwareBuffer_Desc*, AHardwareBuffer**);
++typedef void (*ahb_desc_fn)(const AHardwareBuffer*, AHardwareBuffer_Desc*);
++typedef void (*ahb_release_fn)(AHardwareBuffer*);
++typedef int (*ahb_lock_fn)(AHardwareBuffer*, uint64_t, int32_t, const ARect*, void**);
++typedef int (*ahb_unlock_fn)(AHardwareBuffer*, int32_t*);
++static struct {
++    ahb_alloc_fn allocate;
++    ahb_desc_fn describe;
++    ahb_release_fn release;
++    ahb_lock_fn lock;
++    ahb_unlock_fn unlock;
++    to_anwb_fn to_anwb;
++    gnh_fn get_nh;
++} A;
++static pthread_once_t ahb_once = PTHREAD_ONCE_INIT;
++
++static void init_ahb_once(void) {
++    void* h = shim_dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
++    if (!h) h = shim_dlopen("/system/lib64/libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
++    if (!h) return;
++    *(void**)&A.allocate = shim_dlsym(h, "AHardwareBuffer_allocate");
++    *(void**)&A.describe = shim_dlsym(h, "AHardwareBuffer_describe");
++    *(void**)&A.release = shim_dlsym(h, "AHardwareBuffer_release");
++    *(void**)&A.lock = shim_dlsym(h, "AHardwareBuffer_lock");
++    *(void**)&A.unlock = shim_dlsym(h, "AHardwareBuffer_unlock");
++    *(void**)&A.get_nh = shim_dlsym(h, "AHardwareBuffer_getNativeHandle");
++    static const char* mangled =
++        "_ZN7android38AHardwareBuffer_to_ANativeWindowBufferEP15AHardwareBuffer";
++    *(void**)&A.to_anwb = shim_dlvsym(h, mangled, "LIBNATIVEWINDOW_PLATFORM");
++    if (!A.to_anwb) *(void**)&A.to_anwb = shim_dlsym(h, mangled);
++}
++
++static int ahb_ready(void) {
++    pthread_once(&ahb_once, init_ahb_once);
++    if (A.allocate && A.describe && A.release && A.lock && A.unlock &&
++        A.get_nh && A.to_anwb) return 1;
++    errno = ENOSYS;
++    return 0;
++}
++#endif
+ 
+ /* DRM-AHB: hooks into libdrm_ahb (resolved via LD_PRELOAD) */
+ typedef int  (*drm_reg_fn)(AHardwareBuffer*, uint32_t);
+@@ -58,7 +104,8 @@ static int bo_valid(const struct gbm_bo* bo) {
+     return r;
+ }
+ 
+-static void init_syms(void) {
++#ifndef SHIM_GLIBC
++static void init_native_syms(void) {
+     static int done;
+     if (done) return;
+     done = 1;
+@@ -83,6 +130,7 @@ static void init_syms(void) {
+ 
+     get_nh = (gnh_fn)dlsym(h, "AHardwareBuffer_getNativeHandle");
+ }
++#endif
+ 
+ static int fmt_info(uint32_t f, uint32_t* hal, uint32_t* bpp) {
+     switch (f) {
+@@ -105,8 +153,13 @@ static int fmt_info(uint32_t f, uint32_t* hal, uint32_t* bpp) {
+ static struct gbm_bo* bo_new(struct gbm_device* d, uint32_t w, uint32_t h,
+                              uint32_t f, uint32_t flags) {
+     uint32_t hal, bpp;
+-    init_syms();
+-    if (!to_anwb || !fmt_info(f, &hal, &bpp)) { errno = EINVAL; return NULL; }
++#ifdef SHIM_GLIBC
++    if (!ahb_ready()) return NULL;
++#else
++    init_native_syms();
++    if (!to_anwb || !get_nh) { errno = ENOSYS; return NULL; }
++#endif
++    if (!fmt_info(f, &hal, &bpp)) { errno = EINVAL; return NULL; }
+ 
+     uint64_t u = AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
+                  AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
+@@ -125,19 +178,41 @@ static struct gbm_bo* bo_new(struct gbm_device* d, uint32_t w, uint32_t h,
+                                   .format = hal, .usage = u };
+     struct gbm_bo* bo = calloc(1, sizeof *bo);
+     if (!bo) return NULL;
++#ifdef SHIM_GLIBC
++    if (A.allocate(&desc, &bo->ahb)) {
++#else
+     if (AHardwareBuffer_allocate(&desc, &bo->ahb)) {
++#endif
+         free(bo); errno = ENOMEM; return NULL;
+     }
++#ifdef SHIM_GLIBC
++    A.describe(bo->ahb, &desc);
++    bo->anwb = A.to_anwb(bo->ahb);
++#else
+     AHardwareBuffer_describe(bo->ahb, &desc);
+     bo->anwb = to_anwb(bo->ahb);
++#endif
++    if (!bo->anwb || desc.width != w || desc.height != h ||
++        !desc.stride || desc.stride < w || !bpp || desc.stride > UINT32_MAX / bpp) {
++#ifdef SHIM_GLIBC
++        A.release(bo->ahb);
++#else
++        AHardwareBuffer_release(bo->ahb);
++#endif
++        free(bo); errno = EIO; return NULL;
++    }
+     bo->dev = d; bo->w = w; bo->h = h; bo->fmt = f; bo->flags = flags;
+     bo->bpp = bpp; bo->stride = desc.stride * bpp; bo->linear = linear;
+ 
+     /* DRM-AHB: key = gbm_bo_get_handle().u32 (lower 32 bits of the anwb pointer) */
+     if (drm_reg) drm_reg(bo->ahb, (uint32_t)(uintptr_t)bo->anwb);
+-      if (!bo_reg(bo)) {                       /* register full */
++    if (!bo_reg(bo)) {                       /* register full */
+         if (drm_unreg) drm_unreg(bo->ahb);
++#ifdef SHIM_GLIBC
++        A.release(bo->ahb);
++#else
+         AHardwareBuffer_release(bo->ahb);
++#endif
+         free(bo); errno = ENOMEM; return NULL;
+     }
+     return bo;
+@@ -177,9 +252,12 @@ void gbm_bo_destroy(struct gbm_bo* bo) {
+     if (!bo) return;
+     if (bo->ud_destroy) bo->ud_destroy(bo, bo->ud);
+     if (drm_unreg) drm_unreg(bo->ahb);   /* DRM-AHB */
++    bo_unreg(bo);
++#ifdef SHIM_GLIBC
++    A.release(bo->ahb);
++#else
+     AHardwareBuffer_release(bo->ahb);
+-      bo_unreg(bo);
+-    AHardwareBuffer_release(bo->ahb);
++#endif
+     free(bo);
+ }
+ 
+@@ -205,10 +283,17 @@ union gbm_bo_handle gbm_bo_get_handle_for_plane(struct gbm_bo* b, int p) {
+     (void)p; return gbm_bo_get_handle(b);
+ }
+ int gbm_bo_get_fd(struct gbm_bo* b) {
+-    init_syms();
+-    if (!get_nh) return -1;
++#ifdef SHIM_GLIBC
++    if (!b) { errno = EINVAL; return -1; }
++    if (!ahb_ready()) return -1;
++    const nh_t* h = A.get_nh(b->ahb);
++#else
++    init_native_syms();
++    if (!b) { errno = EINVAL; return -1; }
++    if (!get_nh) { errno = ENOSYS; return -1; }
+     const nh_t* h = get_nh(b->ahb);
+-    if (!h || h->numFds <= 0) return -1;
++#endif
++    if (!h || h->numFds <= 0) { errno = ENODATA; return -1; }
+ 
+     if (getenv("GBM_DEBUG")) {
+         fprintf(stderr, "[gbm] native_handle: numFds=%d numInts=%d\n",
+@@ -237,31 +322,63 @@ int gbm_bo_get_fd(struct gbm_bo* b) {
+             }
+         }
+     }
+-    if (idx < 0 || idx >= h->numFds) return -1;
++    if (idx < 0 || idx >= h->numFds) { errno = ENODEV; return -1; }
+     return dup(h->data[idx]);
+ }
+ int gbm_bo_get_fd_for_plane(struct gbm_bo* b, int p) { (void)p; return gbm_bo_get_fd(b); }
+ 
+ void* gbm_bo_map(struct gbm_bo* bo, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+                  uint32_t flags, uint32_t* stride, void** map_data) {
+-    uint64_t u = 0; void* p = NULL; (void)w; (void)h;
++    uint64_t u = 0; void* p = NULL;
++    if (!bo || !stride || !map_data || !w || !h || x >= bo->w || y >= bo->h ||
++        w > bo->w - x || h > bo->h - y ||
++        (bo->h && bo->stride > SIZE_MAX / bo->h)) {
++        errno = EINVAL; return NULL;
++    }
+     if (flags & GBM_BO_TRANSFER_READ)  u |= AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
+     if (flags & GBM_BO_TRANSFER_WRITE) u |= AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
+-    if (!u || AHardwareBuffer_lock(bo->ahb, u, -1, NULL, &p) || !p) {
++    if (!u) { errno = EINVAL; return NULL; }
++#ifdef SHIM_GLIBC
++    if (!ahb_ready()) return NULL;
++    if (A.lock(bo->ahb, u, -1, NULL, &p) || !p) {
++#else
++    if (AHardwareBuffer_lock(bo->ahb, u, -1, NULL, &p) || !p) {
++#endif
+         errno = EINVAL; return NULL;
+     }
+     *stride = bo->stride; *map_data = bo;
+     return (uint8_t*)p + (size_t)y * bo->stride + (size_t)x * bo->bpp;
+ }
+ void gbm_bo_unmap(struct gbm_bo* bo, void* map_data) {
+-    (void)map_data; AHardwareBuffer_unlock(bo->ahb, NULL);
++    (void)map_data;
++    if (!bo) return;
++#ifdef SHIM_GLIBC
++    if (ahb_ready()) A.unlock(bo->ahb, NULL);
++#else
++    AHardwareBuffer_unlock(bo->ahb, NULL);
++#endif
+ }
+ int gbm_bo_write(struct gbm_bo* bo, const void* buf, size_t n) {
+     void* p = NULL;
+-    if (AHardwareBuffer_lock(bo->ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &p) || !p)
++    if (!bo || !buf || (bo->h && bo->stride > SIZE_MAX / bo->h) ||
++        n > (size_t)bo->stride * bo->h) {
++        errno = EINVAL; return -1;
++    }
++#ifdef SHIM_GLIBC
++    if (!ahb_ready()) return -1;
++    if (A.lock(bo->ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN,
++               -1, NULL, &p) || !p)
++#else
++    if (AHardwareBuffer_lock(bo->ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN,
++                             -1, NULL, &p) || !p)
++#endif
+         return -1;
+     memcpy(p, buf, n);
++#ifdef SHIM_GLIBC
++    A.unlock(bo->ahb, NULL);
++#else
+     AHardwareBuffer_unlock(bo->ahb, NULL);
++#endif
+     return 0;
+ }
+ void gbm_bo_set_user_data(struct gbm_bo* b, void* d, void (*fn)(struct gbm_bo*, void*)) {
+diff --git a/API/EGL/Include/mali_native_fence.h b/API/EGL/Include/mali_native_fence.h
+index 35259bc..93e30a7 100644
+--- a/API/EGL/Include/mali_native_fence.h
++++ b/API/EGL/Include/mali_native_fence.h
+@@ -158,13 +158,13 @@ static inline int mali_fence_init(mali_fence_ctx_t* ctx, void* mali_dl_handle) {
+     ctx->anwb_handle_offset = -1;
+ 
+     PFN_eglGetProcAddress_t gpa =
+-        (PFN_eglGetProcAddress_t)dlsym(mali_dl_handle, "eglGetProcAddress");
++        (PFN_eglGetProcAddress_t)shim_dlsym(mali_dl_handle, "eglGetProcAddress");
+ 
+-    ctx->eglCreateSyncKHR  = (PFN_eglCreateSyncKHR_t)dlsym(mali_dl_handle, "eglCreateSyncKHR");
+-    ctx->eglDestroySyncKHR = (PFN_eglDestroySyncKHR_t)dlsym(mali_dl_handle, "eglDestroySyncKHR");
++    ctx->eglCreateSyncKHR  = (PFN_eglCreateSyncKHR_t)shim_dlsym(mali_dl_handle, "eglCreateSyncKHR");
++    ctx->eglDestroySyncKHR = (PFN_eglDestroySyncKHR_t)shim_dlsym(mali_dl_handle, "eglDestroySyncKHR");
+ 
+     /* glFlush is usually exported, but on some DDKs it only appears via gpa. */
+-    ctx->glFlush = (PFN_glFlush_t)dlsym(mali_dl_handle, "glFlush");
++    ctx->glFlush = (PFN_glFlush_t)shim_dlsym(mali_dl_handle, "glFlush");
+     if (!ctx->glFlush && gpa) ctx->glFlush = (PFN_glFlush_t)gpa("glFlush");
+ 
+     /* Hidden symbol: MUST go through eglGetProcAddress (not in .dynsym). */
+@@ -174,10 +174,10 @@ static inline int mali_fence_init(mali_fence_ctx_t* ctx, void* mali_dl_handle) {
+     }
+ 
+     /* C++ mangled symbol for AHB -> ANativeWindowBuffer. */
+-    void* libnative = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
+-    if (!libnative) libnative = dlopen("/system/lib64/libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
++    void* libnative = shim_dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
++    if (!libnative) libnative = shim_dlopen("/system/lib64/libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
+     if (libnative) {
+-        ctx->to_anwb = (PFN_AHardwareBuffer_to_ANativeWindowBuffer_t)dlsym(
++        ctx->to_anwb = (PFN_AHardwareBuffer_to_ANativeWindowBuffer_t)shim_dlsym(
+             libnative,
+             "_ZN7android38AHardwareBuffer_to_ANativeWindowBufferEP15AHardwareBuffer");
+     }
+diff --git a/API/EGL/Include/mali_sphal.h b/API/EGL/Include/mali_sphal.h
+index 1cf5bfe..2d23b15 100644
+--- a/API/EGL/Include/mali_sphal.h
++++ b/API/EGL/Include/mali_sphal.h
+@@ -4,7 +4,10 @@
+ #include <stdint.h>
+ #include <dlfcn.h>
+ #include <sys/types.h>
++#include "../../Vulkan/Include/shim_dl.h"
++#ifndef SHIM_GLIBC
+ #include <android/dlext.h>
++#endif
+ 
+ #define MALI_SPHAL_DEFAULT "/vendor/lib64/egl/libGLES_mali.so"
+ 
+@@ -18,6 +21,9 @@ static inline int mali_debug_enabled(void) {
+ }
+ 
+ static inline void* mali_sphal_load(const char* path) {
++#ifdef SHIM_GLIBC
++    return shim_dlopen(path, RTLD_NOW | RTLD_LOCAL);
++#else
+     const int debug = mali_debug_enabled();
+ 
+     
+@@ -59,4 +65,5 @@ static inline void* mali_sphal_load(const char* path) {
+ 
+     if (debug) fprintf(stderr, "[shim] SPHAL completely unavailable\n");
+     return NULL;
+-}
+\ No newline at end of file
++#endif
++}
+diff --git a/API/EGL/Include/shim_wayland.inc b/API/EGL/Include/shim_wayland.inc
+index 118a77c..4235938 100644
+--- a/API/EGL/Include/shim_wayland.inc
++++ b/API/EGL/Include/shim_wayland.inc
+@@ -96,25 +96,32 @@ static void swl_present(shim_surf* s, int slot) {
+ 
+ static void* shim_wl_display(void* native) {
+     if (shim_init()) { SET_ERR(E_BAD_DISPLAY); return NULL; }
++    pthread_mutex_lock(&L);
+     pthread_mutex_lock(&G.mu);
+-    if (!G.wdpy) {
+-        void* wd = native;
+-        int own = 0;
+-        if (!wd) { wd = wl_wsi_connect(); own = 1; }
+-        void* (*gd)(void*) = (void* (*)(void*))rsym("eglGetDisplay");
+-        void* d = (wd && gd) ? gd(NULL) : NULL;
+-        if (!d) {
+-            if (own && wd) wl_wsi_disconnect(wd);
+-            pthread_mutex_unlock(&G.mu);
+-            SET_ERR(E_BAD_DISPLAY);
+-            return NULL;
+-        }
+-        G.wl_native = wd; G.own_wl = own; G.wdpy = d; G.plat_wl = 1;
+-        if (!G.dpy) G.dpy = d;          /* the dmabuf/fence code uses G.dpy for driver calls */
+-        DBG("[shim] Wayland %s, display %p\n", own ? "own connection" : "app connection", d);
+-    }
+     void* d = G.wdpy;
+     pthread_mutex_unlock(&G.mu);
++    if (d) {
++        pthread_mutex_unlock(&L);
++        return d;
++    }
++
++    void* wd = native;
++    int own = 0;
++    if (!wd) { wd = wl_wsi_connect(); own = 1; }
++    void* (*gd)(void*) = (void* (*)(void*))rsym("eglGetDisplay");
++    d = (wd && gd) ? gd(NULL) : NULL;
++    if (!d) {
++        if (own && wd) wl_wsi_disconnect(wd);
++        pthread_mutex_unlock(&L);
++        SET_ERR(E_BAD_DISPLAY);
++        return NULL;
++    }
++    pthread_mutex_lock(&G.mu);
++    G.wl_native = wd; G.own_wl = own; G.wdpy = d; G.plat_wl = 1;
++    if (!G.dpy) G.dpy = d;          /* the dmabuf/fence code uses G.dpy for driver calls */
++    pthread_mutex_unlock(&G.mu);
++    DBG("[shim] Wayland %s, display %p\n", own ? "own connection" : "app connection", d);
++    pthread_mutex_unlock(&L);
+     return d;
+ }
+ 
+@@ -198,6 +205,22 @@ static struct zwp_linux_dmabuf_v1* swl_dmabuf_get(void) {
+     return r;
+ }
+ 
++/* Detach the proxy while its wl_display is still alive.  Call only after all
++ * surfaces and their worker threads have been released. */
++static struct zwp_linux_dmabuf_v1* swl_dmabuf_detach(void* wd) {
++    struct zwp_linux_dmabuf_v1* dmabuf = NULL;
++    pthread_mutex_lock(&SD.mu);
++    if (SD.wd == wd) {
++        dmabuf = SD.dmabuf;
++        SD.wd = NULL;
++        SD.dmabuf = NULL;
++        SD.tried = 0;
++        if (swl_bound == dmabuf) swl_bound = NULL;
++    }
++    pthread_mutex_unlock(&SD.mu);
++    return dmabuf;
++}
++
+ static void* swl_buffer_from_dmabuf(void* d, uint32_t fourcc, int w, int h,
+                                     int fd, uint32_t stride, uint32_t off,
+                                     uint64_t mod) {
+@@ -213,4 +236,4 @@ static void* swl_buffer_from_dmabuf(void* d, uint32_t fourcc, int w, int h,
+     zwp_linux_buffer_params_v1_destroy(p);
+     wl_display_flush((struct wl_display*)G.wl_native);
+     return b;
+-}
+\ No newline at end of file
++}
+diff --git a/API/EGL/Include/wsi_egl_x11.h b/API/EGL/Include/wsi_egl_x11.h
+index bdfba55..d8e4d51 100644
+--- a/API/EGL/Include/wsi_egl_x11.h
++++ b/API/EGL/Include/wsi_egl_x11.h
+@@ -63,7 +63,7 @@ typedef struct wsi_x11 {
+     xcb_window_t win;
+     xcb_special_event_t* se;
+     uint32_t eid, serial;
+-    int w, h, nbuf, cur, flags, gles;
++    int w, h, nbuf, cur, flags, gles, depth;
+     int blit, y_inverted, forced;
+     int fps; int64_t next_ns;           /* Frame pacing: fps=0 => rely only on Present vsync */
+     wsi_x11_buf buf[WSI_X11_MAX_BUF];
+@@ -141,7 +141,7 @@ static inline int wsi_debug_enabled(void) {
+ 
+ /* ---------- helpers ---------- */
+ static inline void* wsi_x11__sym(wsi_x11* w, const char* n) {
+-    void* p = dlsym(w->egl, n);
++    void* p = shim_dlsym(w->egl, n);
+     return p ? p : (w->gpa ? w->gpa(n) : NULL);
+ }
+ 
+@@ -149,7 +149,7 @@ static inline void* wsi_x11__glsym(wsi_x11* w, const char* n) {
+     if (w->gles == 1) {                        /* ES1: glGenFramebuffers -> glGenFramebuffersOES */
+         char b[96];
+         snprintf(b, sizeof b, "%sOES", n);
+-        void* p = dlsym(w->egl, b);
++        void* p = shim_dlsym(w->egl, b);
+         if (p) return p;
+     }
+     return wsi_x11__sym(w, n);
+@@ -293,7 +293,7 @@ static inline int wsi_x11__buf_create(wsi_x11* w, wsi_x11_buf* b) {
+     xcb_pixmap_t pix = xcb_generate_id(w->c);
+     xcb_generic_error_t* err = xcb_request_check(w->c,
+         xcb_dri3_pixmap_from_buffer_checked(w->c, pix, w->win, (uint32_t)b->size, w->w, w->h,
+-                                            (uint16_t)b->stride, 24, 32, dfd));
++                                            (uint16_t)b->stride, (uint8_t)w->depth, 32, dfd));
+     if (err) {
+         if (wsi_debug_enabled()) fprintf(stderr, "[wsi] pixmap_from_buffer failed, err=%u\n", err->error_code);
+         free(err);
+@@ -523,34 +523,44 @@ static inline wsi_x11* wsi_x11_create_ex(xcb_connection_t* c, xcb_window_t win,
+     w->c = c; w->win = win; w->w = width; w->h = height; w->flags = flags;
+     w->nbuf = nbuf < 2 ? 2 : (nbuf > WSI_X11_MAX_BUF ? WSI_X11_MAX_BUF : nbuf);
+ 
+-    void* nw = dlopen("libnativewindow.so", RTLD_NOW);
+-    if (!nw) nw = dlopen("/system/lib64/libnativewindow.so", RTLD_NOW);     /* FIX G */
++    xcb_get_geometry_reply_t* geometry = xcb_get_geometry_reply(
++        c, xcb_get_geometry(c, win), NULL);
++    if (!geometry) goto fail;
++    w->depth = geometry->depth;
++    free(geometry);
++    if (w->depth != 24 && w->depth != 32) {
++        if (debug) fprintf(stderr, "[wsi] unsupported window depth %d\n", w->depth);
++        goto fail;
++    }
++
++    void* nw = shim_dlopen("libnativewindow.so", RTLD_NOW);
++    if (!nw) nw = shim_dlopen("/system/lib64/libnativewindow.so", RTLD_NOW);     /* FIX G */
+     if (!nw) {
+         if (debug) fprintf(stderr, "[wsi] Failed to open libnativewindow.so\n");
+         goto fail;
+     }
+-    *(void**)&w->ahb_alloc = dlsym(nw, "AHardwareBuffer_allocate");
+-    *(void**)&w->ahb_desc  = dlsym(nw, "AHardwareBuffer_describe");
+-    *(void**)&w->ahb_gnh   = dlsym(nw, "AHardwareBuffer_getNativeHandle");
+-    *(void**)&w->ahb_rel   = dlsym(nw, "AHardwareBuffer_release");
++    *(void**)&w->ahb_alloc = shim_dlsym(nw, "AHardwareBuffer_allocate");
++    *(void**)&w->ahb_desc  = shim_dlsym(nw, "AHardwareBuffer_describe");
++    *(void**)&w->ahb_gnh   = shim_dlsym(nw, "AHardwareBuffer_getNativeHandle");
++    *(void**)&w->ahb_rel   = shim_dlsym(nw, "AHardwareBuffer_release");
+     if (!w->ahb_alloc || !w->ahb_desc || !w->ahb_gnh || !w->ahb_rel) goto fail;
+ 
+     if (egl_in) {
+         w->egl = egl_in; w->dpy = dpy_in; w->gles = gles_in;
+-        *(void**)&w->gpa = dlsym(w->egl, "eglGetProcAddress");
++        *(void**)&w->gpa = shim_dlsym(w->egl, "eglGetProcAddress");
+         goto have_ctx;
+     }
+     w->egl = mali_sphal_load(MALI_SPHAL_DEFAULT);
+     if (!w->egl) goto fail;
+     if (debug) fprintf(stderr, "[wsi] Mali driver loaded via SPHAL\n");
+ 
+-    void* (*gd)(void*)            = dlsym(w->egl, "eglGetDisplay");
+-    unsigned (*ini)(void*, int*, int*) = dlsym(w->egl, "eglInitialize");
+-    unsigned (*bapi)(unsigned)    = dlsym(w->egl, "eglBindAPI");
+-    unsigned (*chs)(void*, const int*, void**, int, int*) = dlsym(w->egl, "eglChooseConfig");
+-    void* (*mkc)(void*, void*, void*, const int*) = dlsym(w->egl, "eglCreateContext");
+-    unsigned (*cur)(void*, void*, void*, void*)   = dlsym(w->egl, "eglMakeCurrent");
+-    *(void**)&w->gpa = dlsym(w->egl, "eglGetProcAddress");
++    void* (*gd)(void*)            = shim_dlsym(w->egl, "eglGetDisplay");
++    unsigned (*ini)(void*, int*, int*) = shim_dlsym(w->egl, "eglInitialize");
++    unsigned (*bapi)(unsigned)    = shim_dlsym(w->egl, "eglBindAPI");
++    unsigned (*chs)(void*, const int*, void**, int, int*) = shim_dlsym(w->egl, "eglChooseConfig");
++    void* (*mkc)(void*, void*, void*, const int*) = shim_dlsym(w->egl, "eglCreateContext");
++    unsigned (*cur)(void*, void*, void*, void*)   = shim_dlsym(w->egl, "eglMakeCurrent");
++    *(void**)&w->gpa = shim_dlsym(w->egl, "eglGetProcAddress");
+     if (!gd || !ini || !bapi || !chs || !mkc || !cur) goto fail;
+ 
+     w->dpy = gd(NULL);
+@@ -659,13 +669,17 @@ have_ctx:
+         if (cp) {
+             w->pcaps = cp->capabilities;
+             if (debug) {
+-                fprintf(stderr, "[wsi] Present capabilities 0x%x: async=%d fence=%d ust=%d may_tear=%d syncobj=%d\n",
++                fprintf(stderr, "[wsi] Present capabilities 0x%x: async=%d fence=%d ust=%d",
+                         cp->capabilities,
+                         !!(cp->capabilities & XCB_PRESENT_CAPABILITY_ASYNC),
+                         !!(cp->capabilities & XCB_PRESENT_CAPABILITY_FENCE),
+-                        !!(cp->capabilities & XCB_PRESENT_CAPABILITY_UST),
++                        !!(cp->capabilities & XCB_PRESENT_CAPABILITY_UST));
++#if XCB_PRESENT_MAJOR_VERSION > 1 || XCB_PRESENT_MINOR_VERSION >= 4
++                fprintf(stderr, " may_tear=%d syncobj=%d",
+                         !!(cp->capabilities & XCB_PRESENT_CAPABILITY_ASYNC_MAY_TEAR),
+                         !!(cp->capabilities & XCB_PRESENT_CAPABILITY_SYNCOBJ));
++#endif
++                fputc('\n', stderr);
+             }
+             free(cp);
+         }
+diff --git a/API/EGL/Scripts/egl_x11_shim.c b/API/EGL/Scripts/egl_x11_shim.c
+index c92845a..8964cf5 100644
+--- a/API/EGL/Scripts/egl_x11_shim.c
++++ b/API/EGL/Scripts/egl_x11_shim.c
+@@ -337,6 +337,11 @@ static struct {
+     int fctx_ok;
+ } G = { .mu = PTHREAD_MUTEX_INITIALIZER };
+ 
++/* Serializes display acquisition, initialization, and terminal teardown.
++ * Lock order is L, then G.mu.  Never hold G.mu across worker joins, vendor
++ * calls, or native transport disconnects. */
++static pthread_mutex_t L = PTHREAD_MUTEX_INITIALIZER;
++
+ static __thread int T_err;
+ static __thread shim_surf* T_surf;
+ static __thread int T_cur_gl;   /* API of the current context */
+@@ -468,7 +473,7 @@ static int shim_init(void) {
+     if (!G.ready) {
+         G.mali = mali_sphal_load(MALI_SPHAL_DEFAULT);
+         if (G.mali) {
+-            *(void**)&G.gpa = dlsym(G.mali, "eglGetProcAddress");
++            *(void**)&G.gpa = shim_dlsym(G.mali, "eglGetProcAddress");
+             G.ready = 1;
+         } else {
+             DBG("[shim] Failed to load Mali driver\n");
+@@ -478,7 +483,7 @@ static int shim_init(void) {
+     return G.ready ? 0 : -1;
+ }
+ 
+-static void* rsym(const char* n) { return dlsym(G.mali, n); }
++static void* rsym(const char* n) { return shim_dlsym(G.mali, n); }
+ 
+ static __thread int T_ctx_e;
+ 
+@@ -591,47 +596,63 @@ static int xlib_default_screen(void* xdpy) {
+ 
+ static void* shim_display(void* native, int scr, int is_xcb) {
+     if (shim_init()) return NULL;
++    pthread_mutex_lock(&L);
+     pthread_mutex_lock(&G.mu);
+-    if (!G.dpy) {
+-        xcb_connection_t* xc = NULL;
+-        int own = 0, dscr = 0;
+-        if (native) {
+-            if (is_xcb) {
+-                xc = (xcb_connection_t*)native;
+-                if (scr < 0) scr = 0;
+-            } else {
+-                xc = xlib_to_xcb(native);
+-                if (scr < 0) scr = xlib_default_screen(native);
+-            }
++    void* d = G.dpy;
++    pthread_mutex_unlock(&G.mu);
++    if (d) {
++        pthread_mutex_unlock(&L);
++        return d;
++    }
++
++    xcb_connection_t* xc = NULL;
++    int own = 0, dscr = 0;
++    if (native) {
++        if (is_xcb) {
++            xc = (xcb_connection_t*)native;
++            if (scr < 0) scr = 0;
+         } else {
+-            xc = xcb_connect(NULL, &dscr);
+-            own = 1;
+-            if (scr < 0) scr = dscr;
++            xc = xlib_to_xcb(native);
++            if (scr < 0) scr = xlib_default_screen(native);
+         }
+-        if (!xc || xcb_connection_has_error(xc)) {
+-            DBG("[shim] No X11 connection (native=%p, xcb=%d)\n", native, is_xcb);
+-            if (own && xc) xcb_disconnect(xc);
+-            pthread_mutex_unlock(&G.mu);
+-            SET_ERR(E_BAD_DISPLAY);
+-            return NULL;
+-        }
+-        xcb_screen_iterator_t it = xcb_setup_roots_iterator(xcb_get_setup(xc));
+-        for (int i = 0; i < scr && it.rem; i++) xcb_screen_next(&it);
+-        if (scr < 0 || !it.rem) {
+-            DBG("[shim] Invalid X11 screen %d\n", scr);
+-            if (own) xcb_disconnect(xc);
+-            pthread_mutex_unlock(&G.mu);
+-            SET_ERR(E_BAD_ATTRIBUTE);
+-            return NULL;
+-        }
+-        G.root_visual = it.data ? it.data->root_visual : 0;
+-        G.xc = xc; G.own_xc = own; G.xcb = is_xcb;
+-        G.dpy = ((void* (*)(void*))rsym("eglGetDisplay"))(NULL);
+-        DBG("[shim] X11 %s (%s), screen %d, root visual 0x%x\n",
+-            own ? "own connection" : "shared connection", is_xcb ? "xcb" : "Xlib", scr, G.root_visual);
++    } else {
++        xc = xcb_connect(NULL, &dscr);
++        own = 1;
++        if (scr < 0) scr = dscr;
++    }
++    if (!xc || xcb_connection_has_error(xc)) {
++        DBG("[shim] No X11 connection (native=%p, xcb=%d)\n", native, is_xcb);
++        if (own && xc) xcb_disconnect(xc);
++        pthread_mutex_unlock(&L);
++        SET_ERR(E_BAD_DISPLAY);
++        return NULL;
+     }
+-    void* d = G.dpy;
++    xcb_screen_iterator_t it = xcb_setup_roots_iterator(xcb_get_setup(xc));
++    for (int i = 0; i < scr && it.rem; i++) xcb_screen_next(&it);
++    if (scr < 0 || !it.rem) {
++        DBG("[shim] Invalid X11 screen %d\n", scr);
++        if (own) xcb_disconnect(xc);
++        pthread_mutex_unlock(&L);
++        SET_ERR(E_BAD_ATTRIBUTE);
++        return NULL;
++    }
++    unsigned root_visual = it.data ? it.data->root_visual : 0;
++    void* (*gd)(void*) = (void* (*)(void*))rsym("eglGetDisplay");
++    d = gd ? gd(NULL) : NULL;
++    if (!d) {
++        if (own) xcb_disconnect(xc);
++        pthread_mutex_unlock(&L);
++        SET_ERR(E_BAD_DISPLAY);
++        return NULL;
++    }
++    pthread_mutex_lock(&G.mu);
++    G.root_visual = root_visual;
++    G.xc = xc; G.own_xc = own; G.xcb = is_xcb;
++    G.dpy = d;
+     pthread_mutex_unlock(&G.mu);
++    DBG("[shim] X11 %s (%s), screen %d, root visual 0x%x\n",
++        own ? "own connection" : "shared connection", is_xcb ? "xcb" : "Xlib", scr, root_visual);
++    pthread_mutex_unlock(&L);
+     return d;
+ }
+ 
+@@ -1645,13 +1666,20 @@ static int gbm_load(void) {
+ static void* gbm_display(void* native) {
+     (void)native;
+     if (shim_init()) { SET_ERR(E_BAD_DISPLAY); return NULL; }
++    pthread_mutex_lock(&L);
+     pthread_mutex_lock(&G.mu);
+-    if (!G.gdpy) {
+-        void* (*gd)(void*) = (void* (*)(void*))rsym("eglGetDisplay");
+-        G.gdpy = gd ? gd(NULL) : NULL;
+-    }
+     void* d = G.gdpy;
+     pthread_mutex_unlock(&G.mu);
++    if (!d) {
++        void* (*gd)(void*) = (void* (*)(void*))rsym("eglGetDisplay");
++        d = gd ? gd(NULL) : NULL;
++        if (d) {
++            pthread_mutex_lock(&G.mu);
++            G.gdpy = d;
++            pthread_mutex_unlock(&G.mu);
++        }
++    }
++    pthread_mutex_unlock(&L);
+     if (!d) SET_ERR(E_BAD_DISPLAY);
+     DBG("[shim] GBM platform display %p\n", d);
+     return d;
+@@ -1902,8 +1930,10 @@ static int api_mode(void) {
+ static void* surfaceless_display(void* native) {
+     if (native) { SET_ERR(E_BAD_PARAMETER); return NULL; }
+     if (shim_init()) { SET_ERR(E_BAD_DISPLAY); return NULL; }
++    pthread_mutex_lock(&L);
+     void* (*gd)(void*) = (void* (*)(void*))rsym("eglGetDisplay");
+     void* d = gd ? gd(NULL) : NULL;
++    pthread_mutex_unlock(&L);
+     if (!d) SET_ERR(E_BAD_DISPLAY);
+     DBG("[shim] surfaceless platform display %p\n", d);
+     return d;
+@@ -3307,6 +3337,8 @@ static pthread_once_t g_renderer_once = PTHREAD_ONCE_INIT;
+ 
+ static void* renderer_probe(void* arg) {
+     (void)arg;
++    if (shim_init()) return NULL;
++    pthread_mutex_lock(&L);
+     void* (*gd)(void*)  = rsym("eglGetDisplay");
+     unsigned (*init)(void*, int*, int*) = rsym("eglInitialize");
+     unsigned (*choose)(void*, const int*, void**, int, int*) = rsym("eglChooseConfig");
+@@ -3316,14 +3348,14 @@ static void* renderer_probe(void* arg) {
+     unsigned (*dctx)(void*, void*) = rsym("eglDestroyContext");
+     unsigned (*dsurf)(void*, void*) = rsym("eglDestroySurface");
+     const unsigned char* (*gs)(unsigned) = glp("glGetString");
+-    if (!gd || !init || !choose || !mkpb || !mkctx || !mc || !dctx || !dsurf || !gs) return NULL;
++    if (!gd || !init || !choose || !mkpb || !mkctx || !mc || !dctx || !dsurf || !gs) goto out;
+ 
+     void* d = gd(NULL);
+-    if (!d || !init(d, NULL, NULL)) return NULL;
++    if (!d || !init(d, NULL, NULL)) goto out;
+ 
+     static const int cattr[] = { 0x3040, 0x4, 0x3033, 0x1, E_NONE };
+     void* cfg = NULL; int n = 0;
+-    if (!choose(d, cattr, &cfg, 1, &n) || n < 1) return NULL;
++    if (!choose(d, cattr, &cfg, 1, &n) || n < 1) goto out;
+ 
+     static const int pattr[] = { 0x3057, 1, 0x3056, 1, E_NONE };
+     static const int xattr[] = { 0x3098, 2, E_NONE };
+@@ -3338,6 +3370,8 @@ static void* renderer_probe(void* arg) {
+     }
+     if (ctx) dctx(d, ctx);
+     if (surf) dsurf(d, surf);
++out:
++    pthread_mutex_unlock(&L);
+     return NULL;
+ }
+ 
+@@ -3356,11 +3390,14 @@ static const char* device_renderer(void) {
+ static const char* drv_vendor(void) {
+     static const char* v;
+     if (!v) {
++        if (shim_init()) return "";
++        pthread_mutex_lock(&L);
+         const char* (*qs)(void*, int) = rsym("eglQueryString");
+         void* (*gd)(void*) = rsym("eglGetDisplay");
+         unsigned (*init)(void*, int*, int*) = rsym("eglInitialize");
+         void* d = gd ? gd(NULL) : NULL;
+         if (d && init && qs && init(d, NULL, NULL)) v = qs(d, 0x3053);
++        pthread_mutex_unlock(&L);
+     }
+     return v ? v : "";
+ }
+@@ -3368,11 +3405,14 @@ static const char* drv_vendor(void) {
+ static const char* drv_egl_version(void) {
+     static const char* ver;
+     if (!ver) {
++        if (shim_init()) return "";
++        pthread_mutex_lock(&L);
+         void* (*gd)(void*) = rsym("eglGetDisplay");
+         unsigned (*init)(void*, int*, int*) = rsym("eglInitialize");
+         const char* (*qs)(void*, int) = rsym("eglQueryString");
+         void* d = gd ? gd(NULL) : NULL;
+         if (d && init && qs && init(d, NULL, NULL)) ver = qs(d, 0x3054);
++        pthread_mutex_unlock(&L);
+     }
+     return ver ? ver : "";
+ }
+@@ -3625,11 +3665,41 @@ static int dref_total(void) {          /* Called with G.mu held */
+     return t;
+ }
+ 
++typedef struct {
++    xcb_connection_t* xc;
++    void* wl;
++    int own_xc, own_wl;
++} native_cache;
++
++static native_cache detach_native_cache_locked(void* d) {
++    native_cache old = {0};
++    if (G.dpy == d) {
++        old.xc = G.xc;
++        old.own_xc = G.own_xc;
++        G.dpy = NULL;
++        G.xc = NULL;
++        G.own_xc = 0;
++        G.xcb = 0;
++        G.root_visual = 0;
++    }
++    if (G.gdpy == d) G.gdpy = NULL;
++    if (G.wdpy == d) {
++        old.wl = G.wl_native;
++        old.own_wl = G.own_wl;
++        G.wdpy = NULL;
++        G.wl_native = NULL;
++        G.own_wl = 0;
++        G.plat_wl = 0;
++    }
++    return old;
++}
++
+ EXPORT unsigned eglInitialize(void* d, int* maj, int* min) {
+     if (shim_init()) return 0;
+     static unsigned (*f)(void*, int*, int*);
+     if (!f) *(void**)&f = rsym("eglInitialize");
+     if (!f) return 0;
++    pthread_mutex_lock(&L);
+     unsigned r = f(d, maj, min);
+     if (r) {
+         pthread_mutex_lock(&G.mu);
+@@ -3642,6 +3712,7 @@ EXPORT unsigned eglInitialize(void* d, int* maj, int* min) {
+         else DBG("[shim] eglInitialize: MAX_DPY (%d) reached, display %p not tracked\n", MAX_DPY, d);
+         pthread_mutex_unlock(&G.mu);
+     }
++    pthread_mutex_unlock(&L);
+     return r;
+ }
+ 
+@@ -3708,18 +3779,59 @@ EXPORT unsigned eglTerminate(void* d) {
+     if (!f) *(void**)&f = rsym("eglTerminate");
+     if (!f) return 0;
+ 
++    pthread_mutex_lock(&L);
+     pthread_mutex_lock(&G.mu);
+     int k = -1;
+     for (int i = 0; i < MAX_DPY; i++)
+         if (g_dref[i].d == d && g_dref[i].refs) { k = i; break; }
+-    if (k < 0) { pthread_mutex_unlock(&G.mu); return f(d); }
+-    if (g_dref[k].refs > 1) { g_dref[k].refs--; pthread_mutex_unlock(&G.mu); return 1; }
++    if (k < 0) {
++        pthread_mutex_unlock(&G.mu);
++        unsigned r = f(d);
++        pthread_mutex_unlock(&L);
++        return r;
++    }
++    if (g_dref[k].refs > 1) {
++        g_dref[k].refs--;
++        pthread_mutex_unlock(&G.mu);
++        pthread_mutex_unlock(&L);
++        return 1;
++    }
+     g_dref[k].refs = 0; g_dref[k].d = NULL;
+     int last = (dref_total() == 0);
+     pthread_mutex_unlock(&G.mu);
+ 
+     shim_cleanup(d, last);
+-    return f(d);
++    unsigned r = f(d);
++    if (!r) {
++        /* This preserves the pre-existing cleanup-before-terminate behavior:
++         * shim objects are already released, so only the display ref can be
++         * restored for a caller that retries vendor termination. */
++        pthread_mutex_lock(&G.mu);
++        g_dref[k].d = d;
++        g_dref[k].refs = 1;
++        pthread_mutex_unlock(&G.mu);
++        pthread_mutex_unlock(&L);
++        return 0;
++    }
++
++    native_cache old = {0};
++    if (last) {
++        /* shortcut: platform caches alias process-global vendor EGLDisplay
++         * handles.  Reset only at global tracked-ref zero.  Concurrent mixed
++         * native platforms remain unsupported, and an EGLDisplay retained
++         * past successful terminal eglTerminate must be reacquired.  The
++         * serialized metadata probes still retain raw, untracked vendor init. */
++        pthread_mutex_lock(&G.mu);
++        old = detach_native_cache_locked(d);
++        pthread_mutex_unlock(&G.mu);
++    }
++
++    struct zwp_linux_dmabuf_v1* dmabuf = old.wl ? swl_dmabuf_detach(old.wl) : NULL;
++    if (dmabuf) zwp_linux_dmabuf_v1_destroy(dmabuf);
++    if (old.own_wl && old.wl) wl_wsi_disconnect(old.wl);
++    if (old.own_xc && old.xc) xcb_disconnect(old.xc);
++    pthread_mutex_unlock(&L);
++    return r;
+ }
+ 
+ EXPORT unsigned eglExportDMABUFImageQueryMESA(void* d, void* image, int* fourcc,
+diff --git a/API/EGL/Scripts/wl_server.c b/API/EGL/Scripts/wl_server.c
+index c4f35c8..e6198f0 100644
+--- a/API/EGL/Scripts/wl_server.c
++++ b/API/EGL/Scripts/wl_server.c
+@@ -1,4 +1,5 @@
+ #include <wayland-server.h>
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <unistd.h>
+ #include <string.h>
+diff --git a/API/GL/GLFW/Scripts/libglfw.c b/API/GL/GLFW/Scripts/libglfw.c
+index d2ac22e..b524017 100644
+--- a/API/GL/GLFW/Scripts/libglfw.c
++++ b/API/GL/GLFW/Scripts/libglfw.c
+@@ -125,9 +125,12 @@ static struct {
+     int r, gr, b, a, depth, stencil, samples, srgb, doublebuf, refresh, stereo, aux;
+     int client, source, major, minor, robust, fwd, debug, profile, release, noerror;
+     char cls[64], inst[64];
+-    int platform, hatButtons;
+ } H;
+ 
++static struct {
++    int platform, hatButtons;
++} I = { GLFW_ANY_PLATFORM, GLFW_TRUE };
++
+ static struct {
+     xcb_atom_t WM_PROTOCOLS, WM_DELETE_WINDOW, NET_WM_PING, NET_WM_NAME, NET_WM_ICON_NAME, UTF8_STRING,
+         NET_WM_STATE, NET_WM_STATE_FULLSCREEN, NET_WM_STATE_ABOVE, NET_WM_STATE_MAX_V, NET_WM_STATE_MAX_H,
+@@ -719,19 +722,15 @@ static void default_hints(void) {
+     H.samples = 0; H.refresh = GLFW_DONT_CARE;
+     H.client = GLFW_OPENGL_API; H.source = GLFW_NATIVE_CONTEXT_API; H.major = 1; H.minor = 0;
+     H.release = GLFW_ANY_RELEASE_BEHAVIOR;
+-    H.hatButtons = 1;
+-    if (!H.platform) H.platform = GLFW_ANY_PLATFORM;
+ }
+ 
+ GLFWAPI int glfwInit(void) {
+     if (g.init) return GLFW_TRUE;
+-    int plat = H.platform;
++    int plat = I.platform;
+     memset(&g, 0, sizeof g);
+-    H.platform = plat;
+     if (plat && plat != GLFW_ANY_PLATFORM && plat != GLFW_PLATFORM_X11) {
+         ferr(GLFW_PLATFORM_UNAVAILABLE, "Only the X11 platform is supported"); return GLFW_FALSE;
+     }
+-    int hp = H.hatButtons;
+     g.debug = getenv("GLFW_DEBUG") != NULL;
+     g.c = xcb_connect(NULL, &g.scrNum);
+     if (!g.c || xcb_connection_has_error(g.c)) {
+@@ -794,7 +793,7 @@ GLFWAPI int glfwInit(void) {
+     init_monitors();
+     xcb_flush(g.c);
+     g.init = 1;
+-    H.hatButtons = hp;
++    default_hints();
+     return GLFW_TRUE;
+ }
+ 
+@@ -820,11 +819,11 @@ GLFWAPI void glfwTerminate(void) {
+ }
+ 
+ GLFWAPI void glfwInitHint(int hint, int value) {
+-    if (hint == GLFW_JOYSTICK_HAT_BUTTONS) H.hatButtons = value;
++    if (hint == GLFW_JOYSTICK_HAT_BUTTONS) I.hatButtons = value;
+     else if (hint == GLFW_PLATFORM) {
+         if (value == GLFW_ANY_PLATFORM || value == GLFW_PLATFORM_X11 || value == GLFW_PLATFORM_WIN32 ||
+             value == GLFW_PLATFORM_COCOA || value == GLFW_PLATFORM_WAYLAND || value == GLFW_PLATFORM_NULL)
+-            H.platform = value;
++            I.platform = value;
+         else ferr(GLFW_INVALID_ENUM, "Invalid platform 0x%08X", value);
+     }
+ }
+@@ -1109,6 +1108,7 @@ GLFWAPI void glfwDestroyWindow(GLFWwindow* w) {
+     xcb_destroy_window(g.c, w->id);
+     xcb_free_colormap(g.c, w->cmap);
+     xcb_flush(g.c);
++    free(xcb_get_input_focus_reply(g.c, xcb_get_input_focus(g.c), NULL));
+     for (GLFWwindow** p = &g.wins; *p; p = &(*p)->next) if (*p == w) { *p = w->next; break; }
+     free(w->title); free(w);
+ }
+diff --git a/API/GL/Scripts/gl_desktop_ext.c b/API/GL/Scripts/gl_desktop_ext.c
+index cae20af..0970fa2 100644
+--- a/API/GL/Scripts/gl_desktop_ext.c
++++ b/API/GL/Scripts/gl_desktop_ext.c
+@@ -37,7 +37,7 @@ extern void* G_mali;   /* din libGLESv2_shim.c */
+ GLC void glLogicOp(unsigned op) {
+     static void (*real)(unsigned);
+     if (!real && G_mali)
+-        real = (void (*)(unsigned))dlsym(G_mali, "glLogicOp");
++        real = (void (*)(unsigned))shim_dlsym(G_mali, "glLogicOp");
+     if (real) { real(op); return; }
+ 
+     if (dx_emulated()) {
+diff --git a/API/GL/Scripts/gl_es_emul.c b/API/GL/Scripts/gl_es_emul.c
+index adc731a..ab81923 100644
+--- a/API/GL/Scripts/gl_es_emul.c
++++ b/API/GL/Scripts/gl_es_emul.c
+@@ -39,7 +39,7 @@ static inline int gl_emul_debug_enabled(void) {
+ static int emu_ver(void) { return (T_glx.ctx && !T_glx.ctx->es_native) ? T_glx.ctx->ver : 0; }
+ 
+ /* ===== A) OpenGL 4.3 Spoofing Check ===== */
+-static const int gl_emu_valid[] = { 11, 12, 13, 14, 15, 20, 21, 30, 32, 33, 40, 41, 42, 43, 44, 45, 46 };
++static const int gl_emu_valid[] = { 11, 12, 13, 14, 15, 20, 21, 30, 31, 32, 33, 40, 41, 42, 43, 44, 45, 46 };
+ #define GL_EMU_COMPAT_ES1  15      /* ES1 ctx -> "1.5" */
+ #define GL_EMU_COMPAT_ES2  21      /* ES2 ctx -> "2.1" */
+ #define GL_EMU_COMPAT_ES3  32
+@@ -102,6 +102,7 @@ static const char* gl_glsl_for(int g) {
+         case 20:  return "1.10"; 
+         case 21:  return "1.20"; 
+         case 30:  return "1.30";
++        case 31:  return "1.40";
+         case 32:  return "1.50";
+         case 33:  return "3.30"; 
+         case 40:  return "4.00"; 
+@@ -424,7 +425,7 @@ typedef void (*F_cpimg)(unsigned, unsigned, int, int, int, int,
+                         unsigned, unsigned, int, int, int, int, int, int, int);
+ 
+ static void* cs_gp(const char* n) {
+-    void* r = G_mali ? dlsym(G_mali, n) : NULL;   
++    void* r = G_mali ? shim_dlsym(G_mali, n) : NULL;
+     return r ? r : eglGetProcAddress(n);
+ }
+ 
+diff --git a/API/GL/Scripts/gl_extmem.c b/API/GL/Scripts/gl_extmem.c
+index 9a55ae1..2efa82f 100644
+--- a/API/GL/Scripts/gl_extmem.c
++++ b/API/GL/Scripts/gl_extmem.c
+@@ -31,9 +31,9 @@ typedef void     (*X_bse)(unsigned, long, long, void*, unsigned);
+ 
+ static void* xm_nw(const char* s) {
+     static void* h;
+-    if (!h) h = dlopen("libnativewindow.so", RTLD_NOW);
+-    if (!h) h = dlopen("/system/lib64/libnativewindow.so", RTLD_NOW);
+-    return h ? dlsym(h, s) : NULL;
++    if (!h) h = shim_dlopen("libnativewindow.so", RTLD_NOW);
++    if (!h) h = shim_dlopen("/system/lib64/libnativewindow.so", RTLD_NOW);
++    return h ? shim_dlsym(h, s) : NULL;
+ }
+ 
+ /* AHardwareBuffer* -> ANativeWindowBuffer* (same object, no separate refcount) */
+diff --git a/API/GL/Scripts/glx_shim.c b/API/GL/Scripts/glx_shim.c
+index 452676f..acb56b0 100644
+--- a/API/GL/Scripts/glx_shim.c
++++ b/API/GL/Scripts/glx_shim.c
+@@ -9,8 +9,8 @@
+  *
+  * Context: Mali only has GLES. ES version is selected as follows:
+  *   GLX_ES=1|2|3 (env)              -> forced
+- *   glXCreateContextAttribsARB      -> ES profile (0x4): major 1/2/3; no profile: major>=3 => ES3
+- *   glXCreateContext (legacy)       -> ES2 (upgraded to ES3 by EGL shim)
++ *   Explicit context version        -> ES1 for GL 1.x, ES2 for GL 2.x, ES3 for GL 3.x+
++ *   No explicit version             -> infer from imports; default to ES2 if inconclusive
+  * Desktop GL 1.x (glBegin/glEnd, display lists, glFrustum...) is emulated over GLES 1.1 in gl_compat.c;
+  * run fixed-function applications with GLX_ES=1.
+  */
+@@ -958,6 +958,8 @@ static int glx_es_version(int major, int profile, int have_attribs) {
+         v = mj >= 3 ? 3 : (mj == 1 ? 1 : 2); why = "explicit ES profile requested";
+     } else if (have_attribs && major == 1) {
+         v = 1; why = "app requested GL 1.x";
++    } else if (have_attribs && major == 2) {
++        v = 2; why = "app requested GL 2.x";
+     } else if (have_attribs && major >= 3) {
+         v = 3; why = "app requested GL 3.x+";
+     } else if ((a = ae_detect()) == 1) {
+diff --git a/API/GLES/Scripts/libGLESv2_shim.c b/API/GLES/Scripts/libGLESv2_shim.c
+index 9bded58..518a6a4 100644
+--- a/API/GLES/Scripts/libGLESv2_shim.c
++++ b/API/GLES/Scripts/libGLESv2_shim.c
+@@ -388,7 +388,7 @@ static gl_fns GL;
+ static int gl_loaded;
+ 
+ static void* glp(const char* n) {
+-    void* p = G_mali ? dlsym(G_mali, n) : NULL;
++    void* p = G_mali ? shim_dlsym(G_mali, n) : NULL;
+     if (!p && real_gpa) p = real_gpa(n);
+     return p;
+ }
+@@ -488,8 +488,8 @@ static void present_slot(int slot) {
+ 
+ static void* present_worker(void* arg) {
+     (void)arg;
+-    int (*wait_sync)(void*, void*, int, uint64_t) = (int (*)(void*, void*, int, uint64_t))dlsym(G_mali, "eglClientWaitSyncKHR");
+-    unsigned (*destroy_sync)(void*, void*) = (unsigned (*)(void*, void*))dlsym(G_mali, "eglDestroySyncKHR");
++    int (*wait_sync)(void*, void*, int, uint64_t) = (int (*)(void*, void*, int, uint64_t))shim_dlsym(G_mali, "eglClientWaitSyncKHR");
++    unsigned (*destroy_sync)(void*, void*) = (unsigned (*)(void*, void*))shim_dlsym(G_mali, "eglDestroySyncKHR");
+ 
+     pthread_mutex_lock(&g_mu);
+     while (!g_stop) {
+@@ -548,7 +548,7 @@ static void worker_stop(void) {
+     pthread_cond_broadcast(&g_cv_free);
+     pthread_mutex_unlock(&g_mu);
+     pthread_join(g_th, NULL);
+-    unsigned (*destroy_sync)(void*, void*) = (unsigned (*)(void*, void*))dlsym(G_mali, "eglDestroySyncKHR");
++    unsigned (*destroy_sync)(void*, void*) = (unsigned (*)(void*, void*))shim_dlsym(G_mali, "eglDestroySyncKHR");
+     while (g_qcount > 0) {
+         if (g_q[g_qhead].sync && destroy_sync) destroy_sync(g_dpy, g_q[g_qhead].sync);
+         g_qhead = (g_qhead + 1) % NUM_BUF; g_qcount--;
+@@ -769,15 +769,15 @@ static void wsi_teardown(int with_gl) {
+ /* Try Android native buffer import variants first, then Linux dma-buf import */
+ static void* make_egl_image(void* ab, void* (*get_cb)(void*), int fd, int w, int h,
+                             uint32_t stride, int fmt, int verbose) {
+-    int (*get_err)(void) = (int (*)(void))dlsym(G_mali, "eglGetError");
++    int (*get_err)(void) = (int (*)(void))shim_dlsym(G_mali, "eglGetError");
+     if (verbose && gles_debug_enabled()) {
+-        const char* (*qs)(void*, int) = (const char* (*)(void*, int))dlsym(G_mali, "eglQueryString");
++        const char* (*qs)(void*, int) = (const char* (*)(void*, int))shim_dlsym(G_mali, "eglQueryString");
+         const char* ex = qs ? qs(g_dpy, 0x3055) : NULL;
+         fprintf(stderr, "[gles-shim] EGL ext: native_buffer=%d dma_buf_import=%d\n",
+                 ex && strstr(ex, "EGL_ANDROID_image_native_buffer") != NULL,
+                 ex && strstr(ex, "EGL_EXT_image_dma_buf_import") != NULL);
+     }
+-    void* (*to_anwb)(void*) = ahb_lib ? (void* (*)(void*))dlsym(ahb_lib, "AHardwareBuffer_to_ANativeWindowBuffer") : NULL;
++    void* (*to_anwb)(void*) = ahb_lib ? (void* (*)(void*))shim_dlsym(ahb_lib, "AHardwareBuffer_to_ANativeWindowBuffer") : NULL;
+     void* cbs[3]; const char* names[3]; int n = 0;
+     if (get_cb)  { cbs[n] = get_cb(ab);  names[n++] = "eglGetNativeClientBufferANDROID"; }
+     if (to_anwb) { cbs[n] = to_anwb(ab); names[n++] = "AHardwareBuffer_to_ANativeWindowBuffer"; }
+@@ -1008,8 +1008,8 @@ static void wsi_swap(void) {
+         const char* v = getenv("SHIM_SYNC");
+         mode = (v && !strcmp(v, "finish")) ? 1 : (v && !strcmp(v, "flush")) ? 2 :
+                (v && !strcmp(v, "implicit")) ? 3 : 0;
+-        create_sync = (void* (*)(void*, unsigned, const int*))dlsym(G_mali, "eglCreateSyncKHR");
+-        if ((mode == 0 || mode == 3) && (!create_sync || !dlsym(G_mali, "eglClientWaitSyncKHR"))) mode = 1;
++        create_sync = (void* (*)(void*, unsigned, const int*))shim_dlsym(G_mali, "eglCreateSyncKHR");
++        if ((mode == 0 || mode == 3) && (!create_sync || !shim_dlsym(G_mali, "eglClientWaitSyncKHR"))) mode = 1;
+         if (gles_debug_enabled()) {
+             fprintf(stderr, "[gles-shim] sync: %s, Present on worker thread\n",
+                     mode == 0 ? "EGL fence (full)" : mode == 1 ? "glFinish" : mode == 2 ? "glFlush"
+@@ -1056,7 +1056,7 @@ static void wsi_swap(void) {
+     }
+     pthread_mutex_unlock(&g_mu);
+     if (dropped) {
+-        unsigned (*ds)(void*, void*) = (unsigned (*)(void*, void*))dlsym(G_mali, "eglDestroySyncKHR");
++        unsigned (*ds)(void*, void*) = (unsigned (*)(void*, void*))shim_dlsym(G_mali, "eglDestroySyncKHR");
+         if (sync && ds) ds(g_dpy, sync);
+         return;
+     }
+@@ -1069,32 +1069,32 @@ static void gles_shim_init(void) {
+     G_mali = mali_sphal_load(MALI_SPHAL_DEFAULT);
+     if (!G_mali) return;
+ 
+-#define X(n) p_##n = dlsym(G_mali, #n);
++#define X(n) p_##n = shim_dlsym(G_mali, #n);
+ #include "../Include/gles_list.h"
+ #undef X
+     essl_install_hooks();
+ 
+-    *(void**)&real_bind                  = dlsym(G_mali, "glBindFramebuffer");
+-    *(void**)&real_bind_oes              = dlsym(G_mali, "glBindFramebufferOES");
+-    *(void**)&real_swap_buffers          = dlsym(G_mali, "eglSwapBuffers");
+-    *(void**)&real_gpa                   = dlsym(G_mali, "eglGetProcAddress");
+-    *(void**)&m_eglGetCurrentContext     = dlsym(G_mali, "eglGetCurrentContext");
+-    *(void**)&m_eglGetCurrentDisplay     = dlsym(G_mali, "eglGetCurrentDisplay");
+-    *(void**)&m_eglCreateImageKHR        = dlsym(G_mali, "eglCreateImageKHR");
+-    *(void**)&m_eglDestroyImageKHR       = dlsym(G_mali, "eglDestroyImageKHR");
+-    *(void**)&real_glGetString           = dlsym(G_mali, "glGetString");
+-    *(void**)&real_glGetStringi          = dlsym(G_mali, "glGetStringi");
+-    *(void**)&real_glGetIntegerv         = dlsym(G_mali, "glGetIntegerv");
+-    *(void**)&real_glGetError            = dlsym(G_mali, "glGetError");
+-    *(void**)&real_glPixelStorei         = dlsym(G_mali, "glPixelStorei");
+-    *(void**)&real_glTexImage2D          = dlsym(G_mali, "glTexImage2D");
+-    *(void**)&real_glTexSubImage2D       = dlsym(G_mali, "glTexSubImage2D");
+-    *(void**)&real_glTexImage3D          = dlsym(G_mali, "glTexImage3D");
+-    *(void**)&real_glTexSubImage3D       = dlsym(G_mali, "glTexSubImage3D");
+-    *(void**)&real_glTexStorage2D        = dlsym(G_mali, "glTexStorage2D");
+-    *(void**)&real_glTexStorage3D        = dlsym(G_mali, "glTexStorage3D");
+-    *(void**)&real_glRenderbufferStorage = dlsym(G_mali, "glRenderbufferStorage");
+-    *(void**)&real_glReadPixels          = dlsym(G_mali, "glReadPixels");
++    *(void**)&real_bind                  = shim_dlsym(G_mali, "glBindFramebuffer");
++    *(void**)&real_bind_oes              = shim_dlsym(G_mali, "glBindFramebufferOES");
++    *(void**)&real_swap_buffers          = shim_dlsym(G_mali, "eglSwapBuffers");
++    *(void**)&real_gpa                   = shim_dlsym(G_mali, "eglGetProcAddress");
++    *(void**)&m_eglGetCurrentContext     = shim_dlsym(G_mali, "eglGetCurrentContext");
++    *(void**)&m_eglGetCurrentDisplay     = shim_dlsym(G_mali, "eglGetCurrentDisplay");
++    *(void**)&m_eglCreateImageKHR        = shim_dlsym(G_mali, "eglCreateImageKHR");
++    *(void**)&m_eglDestroyImageKHR       = shim_dlsym(G_mali, "eglDestroyImageKHR");
++    *(void**)&real_glGetString           = shim_dlsym(G_mali, "glGetString");
++    *(void**)&real_glGetStringi          = shim_dlsym(G_mali, "glGetStringi");
++    *(void**)&real_glGetIntegerv         = shim_dlsym(G_mali, "glGetIntegerv");
++    *(void**)&real_glGetError            = shim_dlsym(G_mali, "glGetError");
++    *(void**)&real_glPixelStorei         = shim_dlsym(G_mali, "glPixelStorei");
++    *(void**)&real_glTexImage2D          = shim_dlsym(G_mali, "glTexImage2D");
++    *(void**)&real_glTexSubImage2D       = shim_dlsym(G_mali, "glTexSubImage2D");
++    *(void**)&real_glTexImage3D          = shim_dlsym(G_mali, "glTexImage3D");
++    *(void**)&real_glTexSubImage3D       = shim_dlsym(G_mali, "glTexSubImage3D");
++    *(void**)&real_glTexStorage2D        = shim_dlsym(G_mali, "glTexStorage2D");
++    *(void**)&real_glTexStorage3D        = shim_dlsym(G_mali, "glTexStorage3D");
++    *(void**)&real_glRenderbufferStorage = shim_dlsym(G_mali, "glRenderbufferStorage");
++    *(void**)&real_glReadPixels          = shim_dlsym(G_mali, "glReadPixels");
+     { const char* t = getenv("GLX_LASTFN"); gl_trace_flag = t && atoi(t); gl_crash_install(); }
+ }
+ 
+diff --git a/API/Vulkan/Include/mali_loader.h b/API/Vulkan/Include/mali_loader.h
+index 46d7fe8..37a2fd9 100644
+--- a/API/Vulkan/Include/mali_loader.h
++++ b/API/Vulkan/Include/mali_loader.h
+@@ -115,8 +115,6 @@ static hwvulkan_device_t* mali_hal_open(void* h) {
+ }
+ 
+ /* ---- 3. Pointer Verification (/proc/self/maps) ---- */
+-static char g_mali_name[128] = "libGLES_mali";
+-
+ static int mali_find_map(const void* p, char* perms, char* path, size_t plen) {
+     FILE* f = fopen("/proc/self/maps", "r");
+     if (!f) return 0;
+@@ -140,28 +138,31 @@ static int mali_find_map(const void* p, char* perms, char* path, size_t plen) {
+     return found;
+ }
+ 
++static int mali_ptr_in_vendor_text(const void* p, char* path, size_t plen) {
++    char pr[8];
++    if (!p || !mali_find_map(p, pr, path, plen) || pr[1] == 'w' || pr[2] != 'x')
++        return 0;
++    if (strstr(path, " (deleted)"))
++        return 0;
++    return !strncmp(path, "/vendor/", 8) || !strncmp(path, "/odm/", 5);
++}
++
+ static int mali_ptr_in_text(const void* p) {
+-    char pr[8], path[512];
+-    return p && mali_find_map(p, pr, path, sizeof path)
+-             && pr[2] == 'x' && strstr(path, g_mali_name);
++    char path[512];
++    return mali_ptr_in_vendor_text(p, path, sizeof path);
+ }
+ 
+ static PFN_vkGetInstanceProcAddr mali_resolve_gipa(hwvulkan_device_t* dev) {
+-    uintptr_t* vt = (uintptr_t*)dev;
+-    static const int idxs[] = { 17, 18, 19 };
+-    for (size_t i = 0; i < sizeof idxs / sizeof idxs[0]; i++) {
+-        void* p = (void*)vt[idxs[i]];
+-        if (!mali_ptr_in_text(p)) continue;
+-        PFN_vkGetInstanceProcAddr cand = (PFN_vkGetInstanceProcAddr)p;
+-        void* f = (void*)cand(NULL, "vkCreateInstance");
+-        if (f && mali_ptr_in_text(f)) {
+-            if (mali_dbg_enabled()) {
+-                fprintf(stderr, "GIPA found at slot %d\n", idxs[i]);
+-            }
+-            return cand;
+-        }
+-    }
+-    return NULL;
++    PFN_vkGetInstanceProcAddr cand = dev->GetInstanceProcAddr;
++    char path[512], fpath[512];
++    if (!mali_ptr_in_vendor_text((void*)cand, path, sizeof path)) return NULL;
++
++    void* f = (void*)cand(NULL, "vkCreateInstance");
++    if (!mali_ptr_in_vendor_text(f, fpath, sizeof fpath) || strcmp(path, fpath)) return NULL;
++    if (cand(NULL, "vkZenFoxInvalidFunction")) return NULL;
++
++    if (mali_dbg_enabled()) fprintf(stderr, "GIPA found at standard HAL field (%s)\n", path);
++    return cand;
+ }
+ 
+ static const char* mali_classify(const void* p) {
+@@ -183,10 +184,6 @@ static void mali_report(mali_ctx* c, const char* const* names, size_t n, int dev
+ static int mali_load(mali_ctx* c, const char* path) {
+     memset(c, 0, sizeof *c);
+ 
+-    const char* b = strrchr(path, '/');
+-    b = b ? b + 1 : path;
+-    snprintf(g_mali_name, sizeof g_mali_name, "%s", b);
+-
+     void* h = mali_sphal_load(path);
+     if (!h) return 1;
+     c->hal = mali_hal_open(h);
+diff --git a/API/Vulkan/Include/shim_dl.h b/API/Vulkan/Include/shim_dl.h
+index 09650d3..232f31a 100644
+--- a/API/Vulkan/Include/shim_dl.h
++++ b/API/Vulkan/Include/shim_dl.h
+@@ -13,12 +13,20 @@
+ #define SHIM_UNUSED __attribute__((unused))
+ static void* (*shim_h_open)(const char*, int) SHIM_UNUSED;
+ static void* (*shim_h_sym)(void*, const char*) SHIM_UNUSED;
++static void* (*shim_h_vsym)(void*, const char*, const char*) SHIM_UNUSED;
+ static char* (*shim_h_err)(void) SHIM_UNUSED;
+ 
+ static SHIM_UNUSED int shim_dl_ready(void) {
+-    if (shim_h_open && shim_h_sym && shim_h_err) return 1;
++    if (shim_h_open && shim_h_sym && shim_h_err) {
++        if (!shim_h_vsym)
++            shim_h_vsym = (void* (*)(void*, const char*, const char*))
++                dlsym(RTLD_DEFAULT, "hybris_dlvsym");
++        return 1;
++    }
+     shim_h_open = (void* (*)(const char*, int))dlsym(RTLD_DEFAULT, "hybris_dlopen");
+     shim_h_sym  = (void* (*)(void*, const char*))dlsym(RTLD_DEFAULT, "hybris_dlsym");
++    shim_h_vsym = (void* (*)(void*, const char*, const char*))
++        dlsym(RTLD_DEFAULT, "hybris_dlvsym");
+     shim_h_err  = (char* (*)(void))dlsym(RTLD_DEFAULT, "hybris_dlerror");
+     if (!shim_h_open || !shim_h_sym || !shim_h_err) {
+         fprintf(stderr, "shim: libhybris-common not loaded; start through "
+@@ -29,6 +37,9 @@ static SHIM_UNUSED int shim_dl_ready(void) {
+ }
+ static SHIM_UNUSED void* shim_dlopen(const char* p, int f) { return shim_dl_ready() ? shim_h_open(p, f) : NULL; }
+ static SHIM_UNUSED void* shim_dlsym(void* h, const char* s) { return shim_dl_ready() ? shim_h_sym(h, s) : NULL; }
++static SHIM_UNUSED void* shim_dlvsym(void* h, const char* s, const char* v) {
++    return shim_dl_ready() && shim_h_vsym ? shim_h_vsym(h, s, v) : NULL;
++}
+ static SHIM_UNUSED const char* shim_dlerror(void) {
+     const char* e = shim_dl_ready() ? shim_h_err() : "libhybris unavailable";
+     return e ? e : "(no error)";
+@@ -36,6 +47,7 @@ static SHIM_UNUSED const char* shim_dlerror(void) {
+ #else
+ #define shim_dlopen  dlopen
+ #define shim_dlsym   dlsym
++#define shim_dlvsym  dlvsym
+ #define shim_dlerror dlerror
+ #endif
+ #endif
+diff --git a/makefile b/makefile
+index 910bc71..e9cfd0b 100644
+--- a/makefile
++++ b/makefile
+@@ -72,14 +72,16 @@ GLUT_CFLAGS := -I$(GLUT_DIR)/Include
+ GLFW_DIR    := API/GL/GLFW
+ GLFW_SRC    := $(wildcard $(GLFW_DIR)/Scripts/*.c)
+ GLFW_OUT    := $(BUILD)/libglfw.so.3
+-GLFW_CFLAGS := -Isrc/glfw/include
++GLFW_CFLAGS := -Isrc/glfw
+ GLFW_LIBS   := -lxcb -lxcb-randr -lxcb-xkb -lxkbcommon -lxkbcommon-x11 -lEGL -ldl -lm -lpthread
+ 
+ # ---- GBM ----
+ GBM_DIR  := API/EGL/GBM
+ GBM_SRC  := $(wildcard $(GBM_DIR)/Scripts/*.c)
++GBM_DEPS := API/Vulkan/Include/shim_dl.h
+ GBM_OUT  := $(BUILD)/libgbm.so.1
+-GBM_DEFS := 
++GBM_DEFS := -IAPI/Vulkan/Include
++GBM_LIBS := -ldl -lnativewindow
+ 
+ # ---- DRM ----
+ PREFIX     ?= /data/data/com.termux/files/usr
+@@ -99,7 +101,7 @@ DRI_CFLAGS := -D_GNU_SOURCE -I$(DRI_DIR)/Include -I$(PREFIX)/include
+ GLES_DIR      := API/GLES
+ GLES_SRC      := $(GLES_DIR)/Scripts/libGLESv2_shim.c
+ GLES_CM_SRC   := $(GLES_SRC)
+-GLES_DEPS     := $(wildcard $(GLES_DIR)/Include/*) $(wildcard API/EGL/Include/*)
++GLES_DEPS     := $(wildcard $(GLES_DIR)/Include/*) $(wildcard API/EGL/Include/*) API/Vulkan/Include/shim_dl.h
+ GLES_OUT      := $(BUILD)/libGLESv2.so.2
+ GLES_CM_OUT   := $(BUILD)/libGLESv1_CM.so.1
+ GLES_CFLAGS   := -I$(GLES_DIR)/Include -IAPI/EGL/Include -IAPI/Vulkan/Include
+@@ -129,7 +131,7 @@ EGL_SRC    := $(EGL_DIR)/Scripts/egl_x11_shim.c \
+               $(EGL_DIR)/Scripts/wl_server.c
+ EGL_OBJ    := $(patsubst $(EGL_DIR)/Scripts/%.c,$(BUILD)/egl/%.o,$(EGL_SRC)) \
+               $(patsubst $(WL_GEN)/%.c,$(BUILD)/egl/%.o,$(EGL_GEN_C))
+-EGL_DEPS   := $(wildcard $(EGL_DIR)/Include/*)
++EGL_DEPS   := $(wildcard $(EGL_DIR)/Include/*) API/Vulkan/Include/shim_dl.h
+ EGL_OUT    := $(BUILD)/libEGL.so.1
+ EGL_CFLAGS := -I$(EGL_DIR)/Include -I$(WL_GEN) -I$(PREFIX)/include -IAPI/Vulkan/Include
+ EGL_LIBS   := -lxcb -lxcb-dri3 -lxcb-present -lwayland-client -lwayland-server -ldl -lpthread
+@@ -161,6 +163,12 @@ GL_CXXFLAGS   := -std=c++17 -fvisibility=hidden -I$(GL_DIR)/Include \
+ # SPV_LIBS comes before -lc++: the SPIRV-Cross archives need libc++ symbols
+ GL_LIBS       := -lxcb -lxcb-dri3 -lxcb-present -lEGL $(SPV_LIBS) -ldl -lpthread -lm -lc++ 
+ 
++ifeq ($(GLIBC),1)
++CFLAGS += -D_GNU_SOURCE= -DSHIM_GLIBC
++GL_LIBS := $(filter-out -lc++,$(GL_LIBS))
++GBM_LIBS := -ldl -lpthread
++endif
++
+ # ---- OpenVG (over GLES) ----
+ VG_DIR      := API/VG
+ VG_TOOLS_DIR:= $(VG_DIR)/Tools
+@@ -182,11 +190,17 @@ VG_TEST_SRC := $(VG_TOOLS_DIR)/vgtest.c
+ CL_DIR      := API/CL
+ CL_SRC      := $(CL_DIR)/Scripts/libOpenCL_shim.c
+ CL_OUT      := $(BUILD)/libOpenCL.so.1
+-CL_MAP      := $(BUILD)/cl/cl.map
+-CL_LIST_H   := $(BUILD)/cl/cl_list.h
+-CL_GEN_SH   := $(BUILD)/cl/gen_cl_exports.sh
+-CL_CFLAGS   := -I$(CL_DIR)/Include -I$(BUILD)/cl -IAPI/EGL/Include
++CL_MAP      := $(CL_DIR)/Include/cl.map
++CL_LIST_H   := $(CL_DIR)/Include/cl_list.h
++CL_CFLAGS   := -I$(CL_DIR)/Include -IAPI/EGL/Include
+ CL_LIBS     := -ldl
++ifeq ($(GLIBC),1)
++CL_SONAME   := libOpenCL.so.1
++CL_ALIAS    := ln -sf libOpenCL.so.1 $(BUILD)/libOpenCL.so
++else
++CL_SONAME   := libOpenCL.so
++CL_ALIAS    := cp $(CL_OUT) $(BUILD)/libOpenCL.so
++endif
+ 
+ 
+ .PHONY: all vulkan bcshaders glu glut glfw gbm drm dri gles gles1 egl gl cl vg vginfo vgtest protocols clean
+@@ -220,10 +234,10 @@ $(VK_OUT): $(VK_SRC) $(VK_DEPS) $(VK_WL_SRC) $(VK_WL_HDR) $(VK_BC_OBJ)
+ 		$(VK_SRC) $(VK_WL_SRC) $(VK_BC_OBJ) -o $@ $(LDFLAGS) $(VK_LIBS)
+ 	@if $(NM) -D --undefined-only $@ | grep -q ' vkdtc_'; then \
+ 		echo "error: unresolved vkdtc_* symbols in $@ (vkdt_impl.o not linked?)"; rm -f $@; exit 1; fi
+-	@# libc's own __cxa_atexit/__cxa_finalize are tagged @LIBC and are fine; anything else is the C++ runtime
+-	@if $(NM) -D --undefined-only $@ | grep -E ' (_Z|__cxa_|__gxx_)' | grep -v '@LIBC' | grep -q .; then \
++	@# libc's own __cxa_atexit/__cxa_finalize may be versioned @LIBC or @GLIBC.
++	@if $(NM) -D --undefined-only $@ | grep -E ' (_Z|__cxa_|__gxx_)' | grep -Ev ' __cxa_(atexit|finalize)@(LIBC|GLIBC)' | grep -q .; then \
+ 		echo "error: $@ pulls in the C++ runtime (std::string/map/mutex/new in vkdt code?)"; \
+-		$(NM) -D --undefined-only $@ | grep -E ' (_Z|__cxa_|__gxx_)' | grep -v '@LIBC'; rm -f $@; exit 1; fi
++		$(NM) -D --undefined-only $@ | grep -E ' (_Z|__cxa_|__gxx_)' | grep -Ev ' __cxa_(atexit|finalize)@(LIBC|GLIBC)'; rm -f $@; exit 1; fi
+ 	cp $(VK_OUT) $(BUILD)/libvulkan.so
+ 	@ls $(VK_BC_DIR)/*_dec.spv >/dev/null 2>&1 || \
+ 		echo "note: BCn emulation stays off until the shaders exist: make bcshaders"
+@@ -263,14 +277,14 @@ $(GLUT_OUT): $(GLUT_OBJ) | $(GL_OUT)
+ 	$(CC) $(LDFLAGS) -shared -Wl,-soname,libglut.so.3 $^ -o $@ -lGL -lX11 -lm -ldl
+ 	cp $(GLUT_OUT) $(BUILD)/libglut.so
+ 
+-$(GLFW_OUT): $(GLFW_SRC) $(wildcard src/glfw/include/GLFW/*.h) | $(EGL_OUT)
++$(GLFW_OUT): $(GLFW_SRC) $(wildcard src/glfw/GLFW/*.h) | $(EGL_OUT)
+ 	@mkdir -p $(BUILD)
+ 	$(CC) $(CFLAGS) $(GLFW_CFLAGS) -shared -Wl,-soname,libglfw.so.3 $(GLFW_SRC) -o $@ $(LDFLAGS) $(GLFW_LIBS)
+ 	cp $(GLFW_OUT) $(BUILD)/libglfw.so
+ 
+-$(GBM_OUT): $(GBM_SRC)
++$(GBM_OUT): $(GBM_SRC) $(GBM_DEPS)
+ 	@mkdir -p $(BUILD)
+-	$(CC) $(CFLAGS) $(GBM_DEFS) -shared -Wl,-soname,libgbm.so.1 $^ -o $@ $(LDFLAGS) -ldl -lnativewindow
++	$(CC) $(CFLAGS) $(GBM_DEFS) -shared -Wl,-soname,libgbm.so.1 $(GBM_SRC) -o $@ $(LDFLAGS) $(GBM_LIBS)
+ 	cp $(GBM_OUT) $(BUILD)/libgbm.so
+ 
+ $(DRM_OUT): $(DRM_SRC)
+@@ -284,14 +298,14 @@ $(DRI_OUT): $(DRI_SRC) $(DRI_DEPS)
+ 
+ $(GLES_OUT): $(GLES_SRC) $(GLES_DEPS)
+ 	@mkdir -p $(BUILD)
+-	$(CC) $(CFLAGS) $(GLES_CFLAGS) -shared -Wl,-soname,libGLESv2.so $< -o $@ $(LDFLAGS) $(GLES_LIBS)
++	$(CC) $(CFLAGS) $(GLES_CFLAGS) -shared -Wl,-soname,libGLESv2.so.2 $< -o $@ $(LDFLAGS) $(GLES_LIBS)
+ 	cp $(GLES_OUT) $(BUILD)/libGLESv2.so
+ 	cp $(GLES_OUT) $(BUILD)/libGLESv3.so
+ 	cp $(GLES_OUT) $(BUILD)/libGLESv3.so.3
+   
+ $(GLES_CM_OUT): $(GLES_CM_SRC) $(GLES_DEPS)
+ 	@mkdir -p $(BUILD)
+-	$(CC) $(CFLAGS) $(GLES_CM_CFLAGS) -shared -Wl,-soname,libGLESv1_CM.so $< -o $@ $(LDFLAGS) $(GLES_LIBS)
++	$(CC) $(CFLAGS) $(GLES_CM_CFLAGS) -shared -Wl,-soname,libGLESv1_CM.so.1 $< -o $@ $(LDFLAGS) $(GLES_LIBS)
+ 	cp $(GLES_CM_OUT) $(BUILD)/libGLESv1_CM.so
+ 
+ # ---- wayland-scanner: client protocols ----
+@@ -345,40 +359,12 @@ $(GL_OUT): $(GL_SHIM_OBJ) $(GL_BRIDGE_OBJ) | $(EGL_OUT)
+ 	cp $(GL_OUT) $(BUILD)/libGLX.so
+ 	cp $(GL_OUT) $(BUILD)/libGLX.so.0
+ 
+-$(CL_LIST_H) $(CL_MAP): $(CL_SRC)
+-	@mkdir -p $(@D)
+-	@printf '%s\n' \
+-		'#!/bin/sh' \
+-		'set -e' \
+-		'LIB="$$1"; LIST_H="$$2"; MAP_F="$$3"' \
+-		'"$(NM)" -D --defined-only "$$LIB" | grep -E " T cl[A-Z]" | sed -E "s/.* T (cl[A-Za-z0-9_]+).*/X(\1)/" | sort -u > "$$LIST_H"' \
+-		'echo "OpenCL symbols found: $$(wc -l < "$$LIST_H")"' \
+-		'emit() {' \
+-		'  ver="$$1"; prev="$$2"; shift 2' \
+-		'  echo "$$ver {"' \
+-		'  echo "  global:"' \
+-		'  for s in "$$@"; do grep -qxF "X($$s)" "$$LIST_H" && echo "    $$s;"; done' \
+-		'  if [ -n "$$prev" ]; then echo "} $$prev;"; else echo "};"; fi' \
+-		'}' \
+-		'{' \
+-		'  emit OPENCL_1.0 "" clGetPlatformIDs clGetPlatformInfo clGetDeviceIDs clGetDeviceInfo clCreateContext clCreateContextFromType clRetainContext clReleaseContext clGetContextInfo clCreateCommandQueue clRetainCommandQueue clReleaseCommandQueue clGetCommandQueueInfo clCreateBuffer clRetainMemObject clReleaseMemObject clGetSupportedImageFormats clGetMemObjectInfo clGetImageInfo clCreateSampler clRetainSampler clReleaseSampler clGetSamplerInfo clCreateProgramWithSource clCreateProgramWithBinary clRetainProgram clReleaseProgram clBuildProgram clUnloadCompiler clGetProgramInfo clGetProgramBuildInfo clCreateKernel clCreateKernelsInProgram clRetainKernel clReleaseKernel clSetKernelArg clGetKernelInfo clGetKernelWorkGroupInfo clWaitForEvents clGetEventInfo clRetainEvent clReleaseEvent clGetEventProfilingInfo clFlush clFinish clEnqueueReadBuffer clEnqueueWriteBuffer clEnqueueCopyBuffer clEnqueueReadImage clEnqueueWriteImage clEnqueueCopyImage clEnqueueCopyImageToBuffer clEnqueueMapBuffer clEnqueueMapImage clEnqueueUnmapMemObject clEnqueueNDRangeKernel clEnqueueTask clEnqueueNativeKernel clEnqueueMarker clEnqueueWaitForEvents clEnqueueBarrier clGetExtensionFunctionAddress' \
+-		'  emit OPENCL_1.1 OPENCL_1.0 clCreateSubBuffer clSetMemObjectDestructorCallback clEnqueueReadBufferRect clEnqueueWriteBufferRect clEnqueueCopyBufferRect clCreateUserEvent clSetUserEventStatus clSetEventCallback clGetGLObjectInfo clGetGLTextureInfo clEnqueueAcquireGLObjects clEnqueueReleaseGLObjects clCreateEventFromGLsyncKHR' \
+-		'  emit OPENCL_1.2 OPENCL_1.1 clCreateSubDevices clRetainDevice clReleaseDevice clCreateImage clCreateProgramWithBuiltInKernels clCompileProgram clLinkProgram clUnloadPlatformCompiler clGetKernelArgInfo clEnqueueFillBuffer clEnqueueFillImage clEnqueueMigrateMemObjects clEnqueueMarkerWithWaitList clEnqueueBarrierWithWaitList clGetExtensionFunctionAddressForPlatform' \
+-		'  emit OPENCL_2.0 OPENCL_1.2 clCreateCommandQueueWithProperties clCreatePipe clGetPipeInfo clSVMAlloc clSVMFree clEnqueueSVMFree clEnqueueSVMMemcpy clEnqueueSVMMemFill clEnqueueSVMMap clEnqueueSVMUnmap clCreateSamplerWithProperties clSetKernelArgSVMPointer clSetKernelExecInfo clEnqueueSVMigrateMem' \
+-		'  emit OPENCL_2.1 OPENCL_2.0 clSetDefaultDeviceCommandQueue clGetDeviceAndHostTimer clGetHostTimer clCreateProgramWithIL clCloneKernel clGetKernelSubGroupInfo clEnqueueSVMMigrateMem' \
+-		'  emit OPENCL_2.2 OPENCL_2.1 clSetProgramReleaseCallback clSetProgramSpecializationConstant' \
+-		'  emit OPENCL_3.0 OPENCL_2.2 clCreateBufferWithProperties clCreateImageWithProperties clSetContextDestructorCallback' \
+-		'} > "$$MAP_F"' \
+-		> "$(CL_GEN_SH)"
+-	@chmod +x "$(CL_GEN_SH)"
+-	@"$(CL_GEN_SH)" "$(MALI_CL_LIB)" "$(CL_LIST_H)" "$(CL_MAP)"
+-
+ $(CL_OUT): $(CL_SRC) $(CL_LIST_H) $(CL_MAP)
+ 	@mkdir -p $(BUILD)
+ 	$(CC) $(CFLAGS) $(CL_CFLAGS) -fvisibility=hidden -shared \
+-		-Wl,-soname,libOpenCL.so -Wl,--version-script=$(CL_MAP) \
++		-Wl,-soname,$(CL_SONAME) -Wl,--version-script=$(CL_MAP) \
+ 		$< -o $@ $(LDFLAGS) $(CL_LIBS)
+-	cp $(CL_OUT) $(BUILD)/libOpenCL.so
++	$(CL_ALIAS)
+ 
+ 
+ # ---- OpenVG: path/paint/stroke translated to GLES, fills via libtess2 ----

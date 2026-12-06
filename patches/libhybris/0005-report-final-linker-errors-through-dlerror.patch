@@ -1,0 +1,27 @@
+From: uDroid graphics runtime
+Subject: [PATCH] libhybris: keep lookup failures in dlerror, not stderr
+
+Android's linker searches linked namespaces after a library is absent from the
+first namespace. The embedded linker printed every provisional miss, including
+system libraries it later loaded successfully and optional vendor probes. Keep
+the error in the linker buffer for a final failed dlopen to report through
+dlerror(), without emitting misleading stderr lines during the search.
+---
+diff --git a/hybris/common/q/linker_globals.h b/hybris/common/q/linker_globals.h
+--- a/hybris/common/q/linker_globals.h
++++ b/hybris/common/q/linker_globals.h
+@@ -40,12 +40,10 @@
+ 
+ #define DL_ERR(fmt, x...) \
+     do { \
+-      fprintf(stderr, fmt, ##x); \
+-      fprintf(stderr, "\n"); \
++      snprintf(linker_get_error_buffer(), linker_get_error_buffer_size(), fmt, ##x); \
+     } while (false)
+ 
+ #define DL_ERR_NO_PRINT(fmt, x...) \
+-    do { \
+-    } while (false)
++    DL_ERR(fmt, ##x)
+ 
+ #define DL_WARN(fmt, x...) \
