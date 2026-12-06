@@ -83,7 +83,14 @@ export HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS="${HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS:
 export HYBRIS_SKIP_BIONIC_PROPERTY_INIT="${HYBRIS_SKIP_BIONIC_PROPERTY_INIT:-1}"
 export HYBRIS_PTHREAD_RAW_EXIT="${HYBRIS_PTHREAD_RAW_EXIT:-1}"
 export HYBRIS_LINKER_DIR="$bridge/libhybris/linker"
-export HYBRIS_LD_LIBRARY_PATH="${HYBRIS_LD_LIBRARY_PATH:-$bridge/bionic:/system/lib64:/system_ext/lib64:/product/lib64:/vendor/lib64:/vendor/lib64/egl:/vendor/lib64/hw:/odm/lib64:/apex/com.android.runtime/lib64/bionic:/apex/com.android.i18n/lib64:/apex/com.android.tethering/lib64}${HYBRIS_EXTRA_LIB_DIRS:+:$HYBRIS_EXTRA_LIB_DIRS}"
+# Vendor dependencies may live in chipset subdirectories rather than /vendor/lib64.
+vendor_subdirs=
+for dir in /vendor/lib64/* /odm/lib64/*; do
+    if [ -d "$dir" ]; then
+        vendor_subdirs="$vendor_subdirs:$dir"
+    fi
+done
+export HYBRIS_LD_LIBRARY_PATH="${HYBRIS_LD_LIBRARY_PATH:-$bridge/bionic:/system/lib64:/system_ext/lib64:/product/lib64:/vendor/lib64:/vendor/lib64/egl:/vendor/lib64/hw:/odm/lib64:/apex/com.android.runtime/lib64/bionic:/apex/com.android.i18n/lib64:/apex/com.android.tethering/lib64$vendor_subdirs}${HYBRIS_EXTRA_LIB_DIRS:+:$HYBRIS_EXTRA_LIB_DIRS}"
 
 export ANDROID_ROOT="${ANDROID_ROOT:-/system}"
 export ANDROID_DATA="${ANDROID_DATA:-/data}"

@@ -22,8 +22,8 @@ jobs:
           python3 -m json.tool build/source-lock.json >/dev/null
       - name: Check canonical patch inventory
         run: |
-          test "$(find patches/libhybris -name '*.patch' | wc -l)" -eq 4
-          test "$(find patches/mali-termux-wsi -name '*.patch' | wc -l)" -eq 12
+          test "$(find patches/libhybris -name '*.patch' | wc -l)" -eq 5
+          test "$(find patches/mali-termux-wsi -name '*.patch' | wc -l)" -eq 13
           test ! -e patches/sysvk
           test ! -e patches/xmem-wsi
           test ! -e patches/termux-x11
