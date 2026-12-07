@@ -52,7 +52,7 @@ jobs:
           test "$(find "$root/share/zenfox/bc_shaders" -maxdepth 1 -name '*.spv' -type f | wc -l)" -eq 16
           test -x "$root/libexec/opencl-baseline"
           readelf -dW "$root/libexec/opencl-baseline" | \
-            grep -Eq 'Library (RPATH|RUNPATH): \[\$ORIGIN/../lib/zenfox\]'
+            grep -Eq '\((RPATH|RUNPATH)\).*\[\$ORIGIN/\.\./lib/zenfox\]'
           diff -u \
             <(printf '%s\n' libEGL.so.1 libGL.so.1 libGLESv1_CM.so.1 \
               libGLESv2.so.2 libGLU.so.1 libOpenCL.so.1 libOpenVG.so.1 libgbm.so.1 \
@@ -64,7 +64,6 @@ jobs:
               libOpenCL.so libOpenVG.so libgbm.so libglfw.so libglut.so libvulkan.so | sort) \
             <(find "$zenfox" -maxdepth 1 -type l -printf '%f\n' | sort)
       - name: Package guest runtime
-        if: github.event_name != 'pull_request'
         run: |
           mkdir -p dist
           epoch=$(git -C out/src/libhybris show -s --format=%ct HEAD)
@@ -72,9 +71,9 @@ jobs:
             -C out/stage -cJf dist/proot-sphal-aarch64.tar.xz opt/proot-sphal
           (cd dist && sha256sum proot-sphal-aarch64.tar.xz > SHA256SUMS)
       - name: Upload guest runtime
-        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: proot-sphal-aarch64-${{ github.sha }}
           path: dist/
           if-no-files-found: error
+          compression-level: 0

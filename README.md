@@ -9,6 +9,31 @@ The current launcher expects a readable
 `/vendor/lib64/egl/libGLES_mali.so` and Android's
 `/linkerconfig/ld.config.txt`. Other vendor layouts need adaptation.
 
+## Projects used
+
+| Project | Why it is used |
+| --- | --- |
+| [ZenFox3/Mali_Termux-WSI](https://github.com/ZenFox3/Mali_Termux-WSI) | Provides the graphics API shims and window-system integration. |
+| [libhybris/libhybris](https://github.com/libhybris/libhybris) | Lets glibc programs load Android's Bionic-based vendor libraries. |
+| [Linux-on-droid/android-headers-30](https://github.com/Linux-on-droid/android-headers-30) | Supplies Android headers needed to build the bridge. |
+| [KhronosGroup/Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | Supplies Vulkan API definitions for the build. |
+| [KhronosGroup/SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) | Supplies shader translation used by the Vulkan shim. |
+
+## Prebuilt runtime
+
+Download `proot-sphal-aarch64-<commit>` from a successful
+[Artifacts workflow run](https://github.com/SaicharanKandukuri/proot-sphal/actions/workflows/artifacts.yml).
+Inside your Linux guest, unpack the downloaded ZIP and install its archive:
+
+```sh
+unzip proot-sphal-aarch64-*.zip
+sha256sum -c SHA256SUMS
+tar -xJf proot-sphal-aarch64.tar.xz -C /
+```
+
+The archive installs under `/opt/proot-sphal`; it does not include Android
+vendor libraries. To build from source instead, follow the steps below.
+
 ## Termux and Ubuntu
 
 Install the [Termux:X11 Android app](https://github.com/termux/termux-x11/releases/tag/nightly)

@@ -30,15 +30,8 @@ jobs:
           git diff --check
       - name: Check production ZenFox target boundary
         run: |
-          for patch in 0001 0002 0003 0004 0005 0006 0007 0008 0012; do
-            grep -Eq "^[[:space:]]+$patch-.*\\.patch$" scripts/build.sh
-          done
-          for patch in 0009 0010 0011; do
-            if grep -Eq "^[[:space:]]+$patch-.*\\.patch$" scripts/build.sh; then
-              echo "experimental fake-DRM patch entered production build: $patch" >&2
-              exit 1
-            fi
-          done
+          selected=$(sed -n '/^zenfox_patches=(/,/^)/{s/^[[:space:]]*//; /\.patch$/p;}' scripts/build.sh)
+          test "$selected" = '0015-rebase-glibc-stack-on-zenfox-3e23b8c.patch'
           grep -Fq 'vulkan gbm gles gles1 egl gl glu glut glfw cl' scripts/build.sh
           ! grep -Eq '(^|[[:space:]])(drm|dri|all)([[:space:]]|$)' <<< \
             "$(grep -A4 'make -C /work/src/mali_termux_wsi' scripts/build.sh)"
