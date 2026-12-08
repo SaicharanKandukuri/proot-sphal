@@ -1,0 +1,207 @@
+Floatingness animation changes four panel shadow margins. Publishing each
+change recreates the X11 shadow repeatedly while a window crosses the panel.
+Batch margin signals within an event-loop turn and skip unchanged rounded
+padding, borders, native window, and DPR. Keep real border changes and theme
+repaints live, and connect window destruction only once per registration.
+
+diff --git a/shell/panelshadows.cpp b/shell/panelshadows.cpp
+index 10a9525..850860e 100644
+--- a/shell/panelshadows.cpp
++++ b/shell/panelshadows.cpp
+@@ -9,6 +9,7 @@
+ 
+ #include <KWindowShadow>
+ #include <KWindowSystem>
++#include <QPair>
+ 
+ class PanelShadows::Private
+ {
+@@ -33,6 +34,7 @@ public:
+     QHash<QWindow *, KSvg::FrameSvg::EnabledBorders> m_windows;
+     QHash<QWindow *, KWindowShadow *> m_shadows;
+     QHash<QWindow *, QMargins> m_extraPadding;
++    QHash<QWindow *, QPair<WId, qreal>> m_x11WindowState;
+     QList<KWindowShadowTile::Ptr> m_tiles;
+ };
+ 
+@@ -72,17 +74,31 @@ void PanelShadows::addWindow(QWindow *window, KSvg::FrameSvg::EnabledBorders ena
+         return;
+     }
+ 
++    const bool firstRegistration = !d->m_windows.contains(window);
++    if (KWindowSystem::isPlatformX11()) {
++        const QPair<WId, qreal> nativeState(window->winId(), window->devicePixelRatio());
++        // Floating-panel animation can report unchanged rounded margins several times per frame.
++        if (!firstRegistration && d->m_windows.value(window) == enabledBorders && d->m_extraPadding.value(window) == extraPadding
++            && d->m_x11WindowState.value(window) == nativeState && d->m_shadows.value(window) && d->m_shadows.value(window)->isCreated()) {
++            return;
++        }
++        d->m_x11WindowState[window] = nativeState;
++    }
++
+     d->m_windows[window] = enabledBorders;
+     d->m_extraPadding[window] = extraPadding;
+     d->updateShadow(window, enabledBorders);
+-    connect(window, &QObject::destroyed, this, [this, window]() {
+-        d->m_windows.remove(window);
+-        d->m_extraPadding.remove(window);
+-        d->clearShadow(window);
+-        if (d->m_windows.isEmpty()) {
+-            d->clearTiles();
+-        }
+-    });
++    if (firstRegistration) {
++        connect(window, &QObject::destroyed, this, [this, window]() {
++            d->m_windows.remove(window);
++            d->m_extraPadding.remove(window);
++            d->m_x11WindowState.remove(window);
++            d->clearShadow(window);
++            if (d->m_windows.isEmpty()) {
++                d->clearTiles();
++            }
++        });
++    }
+ }
+ 
+ void PanelShadows::removeWindow(QWindow *window)
+@@ -93,6 +109,7 @@ void PanelShadows::removeWindow(QWindow *window)
+ 
+     d->m_windows.remove(window);
+     d->m_extraPadding.remove(window);
++    d->m_x11WindowState.remove(window);
+     disconnect(window, nullptr, this, nullptr);
+     d->clearShadow(window);
+ 
+@@ -103,7 +120,7 @@ void PanelShadows::removeWindow(QWindow *window)
+ 
+ void PanelShadows::setEnabledBorders(QWindow *window, KSvg::FrameSvg::EnabledBorders enabledBorders)
+ {
+-    if (!window || !d->m_windows.contains(window)) {
++    if (!window || !d->m_windows.contains(window) || d->m_windows.value(window) == enabledBorders) {
+         return;
+     }
+ 
+diff --git a/shell/panelview.cpp b/shell/panelview.cpp
+index 152226b..3576483 100644
+--- a/shell/panelview.cpp
++++ b/shell/panelview.cpp
+@@ -119,6 +119,9 @@ PanelView::PanelView(ShellCorona *corona, QScreen *targetScreen, QWindow *parent
+     m_strutsTimer.setSingleShot(true);
+     connect(&m_strutsTimer, &QTimer::timeout, this, &PanelView::updateExclusiveZone);
+ 
++    m_shadowUpdateTimer.setSingleShot(true);
++    connect(&m_shadowUpdateTimer, &QTimer::timeout, this, &PanelView::updateShadows);
++
+     connect(m_corona, &Plasma::Corona::editModeChanged, this, &PanelView::updateEditModeLabel);
+ 
+     // Register enums
+@@ -1760,10 +1763,10 @@ void PanelView::handleQmlStatusChange(QQmlComponent::Status status)
+             });
+             connect(rootObject, SIGNAL(minPanelHeightChanged()), this, SLOT(updatePadding()));
+             connect(rootObject, SIGNAL(minPanelWidthChanged()), this, SLOT(updatePadding()));
+-            connect(rootObject, SIGNAL(leftShadowMarginChanged()), this, SLOT(updateShadows()));
+-            connect(rootObject, SIGNAL(topShadowMarginChanged()), this, SLOT(updateShadows()));
+-            connect(rootObject, SIGNAL(rightShadowMarginChanged()), this, SLOT(updateShadows()));
+-            connect(rootObject, SIGNAL(bottomShadowMarginChanged()), this, SLOT(updateShadows()));
++            connect(rootObject, SIGNAL(leftShadowMarginChanged()), this, SLOT(scheduleShadowUpdate()));
++            connect(rootObject, SIGNAL(topShadowMarginChanged()), this, SLOT(scheduleShadowUpdate()));
++            connect(rootObject, SIGNAL(rightShadowMarginChanged()), this, SLOT(scheduleShadowUpdate()));
++            connect(rootObject, SIGNAL(bottomShadowMarginChanged()), this, SLOT(scheduleShadowUpdate()));
+             connect(rootObject, SIGNAL(floatingnessAnimationDurationChanged()), this, SLOT(updateFloatingAnimationDuration()));
+             connect(rootObject, SIGNAL(floatingnessTargetChanged()), this, SLOT(updateFloating()));
+         }
+@@ -1870,9 +1873,14 @@ bool PanelView::edgeActivated() const
+ }
+ 
+ void PanelView::updateEnabledBorders()
++{
++    updateEnabledBordersImpl(true);
++}
++
++bool PanelView::updateEnabledBordersImpl(bool publishShadow)
+ {
+     if (!rootObject()) {
+-        return;
++        return false;
+     }
+     KSvg::FrameSvg::EnabledBorders borders = KSvg::FrameSvg::AllBorders;
+     if (m_backgroundHints == Plasma::Types::NoBackground) {
+@@ -1919,10 +1927,16 @@ void PanelView::updateEnabledBorders()
+     }
+ 
+     if (m_enabledBorders != borders) {
+-        PanelShadows::self()->setEnabledBorders(this, borders);
++        if (publishShadow) {
++            PanelShadows::self()->setEnabledBorders(this, borders);
++        }
+         m_enabledBorders = borders;
+-        Q_EMIT enabledBordersChanged();
++        if (publishShadow) {
++            Q_EMIT enabledBordersChanged();
++        }
++        return true;
+     }
++    return false;
+ }
+ 
+ void PanelView::updatePadding()
+@@ -1939,18 +1953,30 @@ void PanelView::updatePadding()
+     setThickness(m_thickness);
+ }
+ 
++void PanelView::scheduleShadowUpdate()
++{
++    // The four margins can change in the same animation frame. Publish their final state once.
++    if (!m_shadowUpdateTimer.isActive()) {
++        m_shadowUpdateTimer.start(0);
++    }
++}
++
+ void PanelView::updateShadows()
+ {
++    m_shadowUpdateTimer.stop();
+     if (!rootObject()) {
+         return;
+     }
+-    updateEnabledBorders();
++    const bool bordersChanged = updateEnabledBordersImpl(false);
+ 
+     QMargins extraShadowPadding = {int(std::round(rootObject()->property("leftShadowMargin").toReal())),
+                                    int(std::round(rootObject()->property("topShadowMargin").toReal())),
+                                    int(std::round(rootObject()->property("rightShadowMargin").toReal())),
+                                    int(std::round(rootObject()->property("bottomShadowMargin").toReal()))};
+     PanelShadows::self()->addWindow(this, enabledBorders(), extraShadowPadding);
++    if (bordersChanged) {
++        Q_EMIT enabledBordersChanged();
++    }
+ }
+ 
+ void PanelView::updateFloating()
+diff --git a/shell/panelview.h b/shell/panelview.h
+index 19c5b67..d3a219e 100644
+--- a/shell/panelview.h
++++ b/shell/panelview.h
+@@ -318,6 +318,7 @@ private Q_SLOTS:
+     void updatePadding();
+     void updateFloating();
+     void updateFloatingAnimationDuration();
++    void scheduleShadowUpdate();
+     void updateShadows();
+     void updateTouchingWindow();
+ 
+@@ -337,6 +338,7 @@ private:
+     bool edgeActivated() const;
+     bool canSetStrut() const;
+     void positionConfigView();
++    bool updateEnabledBordersImpl(bool publishShadow);
+ 
+     int m_offset;
+     int m_maxLength;
+@@ -367,6 +369,7 @@ private:
+     QPointer<PlasmaQuick::PopupPlasmaWindow> m_panelConfigView;
+     ShellCorona *m_corona;
+     QTimer m_strutsTimer;
++    QTimer m_shadowUpdateTimer;
+     VisibilityMode m_visibilityMode;
+     OpacityMode m_opacityMode;
+     LengthMode m_lengthMode;

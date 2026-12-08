@@ -1,0 +1,24 @@
+From: uDroid graphics investigation
+Subject: [PATCH] Clear the GLX pixmap dirty flag after strict rebind
+
+GLTexture::bind() calls onDamage() whenever the dirty flag is set, but does
+not clear that flag. The GLX backend consequently releases and rebinds every
+visible pixmap on every repaint after its first damage. This bridge creates
+an EGLImage for each bind, so the redundant imports consume the compositor's
+frame budget. Clear the flag after the strict GLX rebind; the next real X
+damage sets it again through GlxSurfaceTextureX11::update().
+
+Based on KDE/kwin-x11 v6.6.4 (570a9e775018c547a3e9e6c86fb12b1928547c1a).
+
+diff --git a/src/backends/x11/standalone/x11_standalone_glx_backend.cpp b/src/backends/x11/standalone/x11_standalone_glx_backend.cpp
+index 49c2dbe..cef88cb 100644
+--- a/src/backends/x11/standalone/x11_standalone_glx_backend.cpp
++++ b/src/backends/x11/standalone/x11_standalone_glx_backend.cpp
+@@ -836,6 +836,7 @@ void GlxPixmapTexture::onDamage()
+     if (options->isGlStrictBinding() && m_glxPixmap) {
+         glXReleaseTexImageEXT(m_backend->display(), m_glxPixmap, GLX_FRONT_LEFT_EXT);
+         glXBindTexImageEXT(m_backend->display(), m_glxPixmap, GLX_FRONT_LEFT_EXT, nullptr);
++        d->m_markedDirty = false;
+     }
+ }
+ 

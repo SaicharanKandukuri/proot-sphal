@@ -1,0 +1,32 @@
+From: uDroid graphics investigation
+Subject: [PATCH] Avoid blocking XDamage region replies during X11 compositing
+
+With the X11/AHardwareBuffer bridge, KWin can wait 8-18 ms for an XFixes
+FetchRegion reply from a moving window. That wait alone misses a 60 Hz
+frame deadline. When KWIN_X11_FULL_DAMAGE is set, clear the damage object
+without requesting its region and conservatively repaint the whole buffer.
+Keep precise-region fetching as the default because full-buffer repainting
+can increase work for clients with small damage areas.
+
+XDamage 1.1 specifies that DamageSubtract with repair=None empties the
+damage region and permits parts=None. Based on KDE/kwin-x11 v6.6.4
+(570a9e775018c547a3e9e6c86fb12b1928547c1a).
+
+diff --git a/src/scene/surfaceitem_x11.cpp b/src/scene/surfaceitem_x11.cpp
+--- a/src/scene/surfaceitem_x11.cpp
++++ b/src/scene/surfaceitem_x11.cpp
+@@ -76,6 +76,14 @@ bool SurfaceItemX11::fetchDamage()
+         return true;
+     }
+ 
++    if (qEnvironmentVariableIsSet("KWIN_X11_FULL_DAMAGE")) {
++        // shortcut: repaint the full buffer to avoid a region-query round trip; disable if overdraw dominates.
++        xcb_damage_subtract(kwinApp()->x11Connection(), m_damageHandle, XCB_NONE, XCB_NONE);
++        m_isDamaged = false;
++        addDamage(QRect(QPoint(0, 0), bufferSize()));
++        return true;
++    }
++
+     xcb_xfixes_region_t region = xcb_generate_id(kwinApp()->x11Connection());
+     xcb_xfixes_create_region(kwinApp()->x11Connection(), region, 0, nullptr);
+     xcb_damage_subtract(kwinApp()->x11Connection(), m_damageHandle, 0, region);

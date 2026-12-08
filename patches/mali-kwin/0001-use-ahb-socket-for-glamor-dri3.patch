@@ -1,0 +1,109 @@
+diff --git a/API/EGL/Scripts/egl_x11_shim.c b/API/EGL/Scripts/egl_x11_shim.c
+index 43a8e7b..40234b7 100644
+--- a/API/EGL/Scripts/egl_x11_shim.c
++++ b/API/EGL/Scripts/egl_x11_shim.c
+@@ -26,6 +26,7 @@
+ #include <fcntl.h>
+ #include <dlfcn.h>
+ #include <sys/types.h>
++#include <sys/socket.h>
+ #include "../Include/mali_native_fence.h"
+ #include "wsi_wayland.h"
+ #include "../Include/wl_server.h"
+@@ -154,6 +155,7 @@ static void (*ahb_desc)(const void*, AHBDesc*);
+ static const native_handle_t* (*ahb_handle)(const void*);
+ static void (*ahb_release)(void*);
+ static void (*ahb_acquire)(void*);
++static int (*ahb_send_handle)(const void*, int);
+ static void* (*ahb_to_anwb)(void*);
+ static int ahb_state;
+ static void* ahb_lib;
+@@ -178,6 +180,7 @@ static int ahb_init(void) {
+         *(void**)&ahb_handle  = shim_dlsym(h, "AHardwareBuffer_getNativeHandle");
+         *(void**)&ahb_release = shim_dlsym(h, "AHardwareBuffer_release");
+         *(void**)&ahb_acquire = shim_dlsym(h, "AHardwareBuffer_acquire");
++        *(void**)&ahb_send_handle = shim_dlsym(h, "AHardwareBuffer_sendHandleToUnixSocket");
+         static const char* mangled =
+             "_ZN7android38AHardwareBuffer_to_ANativeWindowBufferEP15AHardwareBuffer";
+         *(void**)&ahb_to_anwb = shim_dlsym(h, mangled);
+@@ -1192,6 +1195,39 @@ static void* make_egl_image(void* ab, void* (*get_cb)(void*),
+     return NULL;
+ }
+ 
++static int x11_import_ahb(shim_surf* s, dmabuf_slot_t* sl, uint32_t stride, int verbose) {
++    int sockets[2];
++    const char* opt_in = getenv("SHIM_AHB_SOCKET");
++    if (!opt_in || strcmp(opt_in, "1") || !ahb_send_handle ||
++        socketpair(AF_UNIX, SOCK_STREAM, 0, sockets)) return -1;
++
++    sl->pixmap = xcb_generate_id(G.xc);
++    int32_t buffer_fd = sockets[1];
++    xcb_void_cookie_t ck = xcb_dri3_pixmap_from_buffers_checked(
++        G.xc, sl->pixmap, s->win, 1, s->w, s->h, stride,
++        0, 0, 0, 0, 0, 0, 0,
++        (uint8_t)(s->depth ? s->depth : 24), 32, 1255, &buffer_fd);
++    xcb_flush(G.xc);
++    /* XCB takes the descriptor sent with the request. */
++    struct pollfd ready = { .fd = sockets[0], .events = POLLIN };
++    int polled;
++    do { polled = poll(&ready, 1, 3000); } while (polled < 0 && errno == EINTR);
++    uint8_t request = 0;
++    int sent = polled == 1 && (ready.revents & POLLIN) &&
++               read(sockets[0], &request, 1) == 1 && request == 1 &&
++               ahb_send_handle(sl->ab, sockets[0]) == 0;
++    close(sockets[0]);
++    xcb_generic_error_t* err = xcb_request_check(G.xc, ck);
++    if (!sent || err) {
++        if (verbose) DBG("[shim] AHB DRI3 import failed (request=%d, error=%d)\n",
++                         sent, err ? err->error_code : 0);
++        free(err);
++        sl->pixmap = 0;
++        return -1;
++    }
++    return 0;
++}
++
+ static int build_slot(shim_surf* s, int idx, int fmt, int verbose,
+                       void* (*get_cb)(void*),
+                       void* (*create_img)(void*, void*, unsigned, void*, const int*),
+@@ -1220,24 +1256,28 @@ static int build_slot(shim_surf* s, int idx, int fmt, int verbose,
+     if (fd < 0) { if (verbose) DBG("[shim] dmabuf: Cannot find dma-buf fd\n"); goto fail; }
+     if (verbose) DBG("[shim] dmabuf: using fd %d of %d\n", fd, nh->numFds);
+ 
+-    int dfd = dup(fd);
+-    if (dfd < 0) goto fail;
+     if (s->kind == KIND_WL) {
++        int dfd = dup(fd);
++        if (dfd < 0) goto fail;
+         if (swl_create_buf(s, idx, dfd, s->w, s->h, stride)) {
+             if (verbose) DBG("[shim] dmabuf: wl_buffer creation failed (slot %d)\n", idx);
+             goto fail;
+         }
+     } else {
+-        sl->pixmap = xcb_generate_id(G.xc);
+-        xcb_void_cookie_t ck = xcb_dri3_pixmap_from_buffer_checked(
+-            G.xc, sl->pixmap, s->win, size, s->w, s->h, (uint16_t)stride,
+-            (uint8_t)(s->depth ? s->depth : 24), 32, dfd);
+-        xcb_generic_error_t* err = xcb_request_check(G.xc, ck);
+-        if (err) {
+-            if (verbose)
+-                DBG("[shim] dmabuf: DRI3 pixmap_from_buffer rejected (error %d, format %d)\n",
+-                    err->error_code, fmt);
+-            free(err); sl->pixmap = 0; goto fail;
++        if (x11_import_ahb(s, sl, stride, verbose)) {
++            int dfd = dup(fd);
++            if (dfd < 0) goto fail;
++            sl->pixmap = xcb_generate_id(G.xc);
++            xcb_void_cookie_t ck = xcb_dri3_pixmap_from_buffer_checked(
++                G.xc, sl->pixmap, s->win, size, s->w, s->h, (uint16_t)stride,
++                (uint8_t)(s->depth ? s->depth : 24), 32, dfd);
++            xcb_generic_error_t* err = xcb_request_check(G.xc, ck);
++            if (err) {
++                if (verbose)
++                    DBG("[shim] dmabuf: DRI3 pixmap_from_buffer rejected (error %d, format %d)\n",
++                        err->error_code, fmt);
++                free(err); sl->pixmap = 0; goto fail;
++            }
+         }
+     }
+ 

@@ -8,15 +8,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     bison \
     build-essential \
     ca-certificates \
+    clang \
     cmake \
     flex \
+    freeglut3-dev \
     gettext \
     git \
+    glslang-tools \
     libdrm-dev \
     libelf-dev \
     libexpat1-dev \
+    libgbm-dev \
+    libglu1-mesa-dev \
     libtool \
     libvulkan-dev \
+    libwayland-bin \
+    libwayland-dev \
+    libwayland-egl-backend-dev \
     libx11-dev \
     libx11-xcb-dev \
     libxdamage-dev \
@@ -30,16 +38,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxcb-randr0-dev \
     libxcb-shm0-dev \
     libxcb-sync-dev \
+    libxcb-xkb-dev \
     libxcb-xfixes0-dev \
+    libxkbcommon-dev \
+    libxkbcommon-x11-dev \
     libxshmfence-dev \
     libzstd-dev \
     meson \
     ninja-build \
+    ocl-icd-opencl-dev \
     pkg-config \
     python3 \
     python3-mako \
     python3-packaging \
     python3-yaml \
+    wayland-protocols \
     xz-utils \
  && rm -rf /var/lib/apt/lists/*
 

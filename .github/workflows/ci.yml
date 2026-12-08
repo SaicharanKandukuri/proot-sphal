@@ -16,15 +16,23 @@ jobs:
         run: make check
       - name: Check scripts and verifier
         run: |
-          bash -n scripts/build.sh scripts/apply-termux-x11-patches.sh \
-            scripts/proot-sphal-run scripts/proot-vulkan-x11-run
+          bash -n scripts/build.sh scripts/proot-sphal-run \
+            scripts/proot-vulkan-x11-run
           python3 -m py_compile packaging/verify_libhybris.py
           python3 -m json.tool build/source-lock.json >/dev/null
-          python3 -m json.tool bridge/sysvk.json >/dev/null
       - name: Check canonical patch inventory
         run: |
-          test "$(find patches/libhybris -name '*.patch' | wc -l)" -eq 4
-          test "$(find patches/sysvk -name '*.patch' | wc -l)" -eq 1
-          test "$(find patches/xmem-wsi -name '*.patch' | wc -l)" -eq 9
-          test "$(find patches/termux-x11 -name '*.patch' | wc -l)" -eq 6
+          test "$(find patches/libhybris -name '*.patch' | wc -l)" -eq 5
+          test "$(find patches/mali-termux-wsi -name '*.patch' | wc -l)" -eq 13
+          test ! -e patches/sysvk
+          test ! -e patches/xmem-wsi
+          test ! -e patches/termux-x11
           git diff --check
+      - name: Check production ZenFox target boundary
+        run: |
+          selected=$(sed -n '/^zenfox_patches=(/,/^)/{s/^[[:space:]]*//; /\.patch$/p;}' scripts/build.sh)
+          test "$selected" = '0015-rebase-glibc-stack-on-zenfox-3e23b8c.patch'
+          grep -Fq 'vulkan gbm gles gles1 egl gl glu glut glfw cl' scripts/build.sh
+          ! grep -Eq '(^|[[:space:]])(drm|dri|all)([[:space:]]|$)' <<< \
+            "$(grep -A4 'make -C /work/src/mali_termux_wsi' scripts/build.sh)"
+          grep -Fq '78b75e2d99ccf038fd525ba1effad3ebe7b6aeb4' build/source-lock.json

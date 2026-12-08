@@ -1,0 +1,630 @@
+From: uDroid graphics runtime
+Subject: [PATCH] drm: port fake AHB backend to glibc hybris
+
+Resolve the Android AHardwareBuffer ABI through libhybris for glibc builds
+while preserving the direct Bionic path.  Select the payload dma-buf by a
+validated explicit index or an unambiguous /dmabuf name instead of assuming
+native_handle data[1].
+
+Require an explicit reserved-node opt-in, reject unsupported R8 allocation,
+invalid buffer geometry and framebuffer formats, modifier and foreign PRIME
+claims, and partial dumb-buffer mappings.  This patch does not add the fake DRM
+backend to any default runtime path.
+
+diff --git a/API/drm/Scripts/libdrm_ahb.c b/API/drm/Scripts/libdrm_ahb.c
+index 55f412e..a5ef725 100644
+--- a/API/drm/Scripts/libdrm_ahb.c
++++ b/API/drm/Scripts/libdrm_ahb.c
+@@ -29,6 +29,9 @@
+ #include <xf86drm.h>
+ #include <xf86drmMode.h>
+ #include <inttypes.h>
++#ifdef SHIM_GLIBC
++#include "shim_dl.h"
++#endif
+ 
+ /* ---- Helper macro pentru dlsym ---- */
+ #define REAL(ret, name, args) \
+@@ -37,13 +40,133 @@
+ 
+ /* ---- AHB native handle (not exposed in NDK) ---- */
+ typedef struct { int version, numFds, numInts; int data[]; } nh_t;
++#ifdef SHIM_GLIBC
++typedef int (*ahb_allocate_fn)(const AHardwareBuffer_Desc*, AHardwareBuffer**);
++typedef void (*ahb_describe_fn)(const AHardwareBuffer*, AHardwareBuffer_Desc*);
++typedef void (*ahb_acquire_fn)(AHardwareBuffer*);
++typedef void (*ahb_release_fn)(AHardwareBuffer*);
++typedef int (*ahb_lock_fn)(AHardwareBuffer*, uint64_t, int32_t, const ARect*, void**);
++typedef int (*ahb_unlock_fn)(AHardwareBuffer*, int32_t*);
++typedef const nh_t* (*ahb_get_nh_fn)(const AHardwareBuffer*);
++
++static struct {
++    ahb_allocate_fn allocate;
++    ahb_describe_fn describe;
++    ahb_acquire_fn acquire;
++    ahb_release_fn release;
++    ahb_lock_fn lock;
++    ahb_unlock_fn unlock;
++    ahb_get_nh_fn get_nh;
++} A;
++static pthread_once_t ahb_once = PTHREAD_ONCE_INIT;
++
++static void ahb_init_once(void) {
++    void* h = shim_dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
++    if (!h) h = shim_dlopen("/system/lib64/libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
++    if (!h) return;
++    *(void**)&A.allocate = shim_dlsym(h, "AHardwareBuffer_allocate");
++    *(void**)&A.describe = shim_dlsym(h, "AHardwareBuffer_describe");
++    *(void**)&A.acquire = shim_dlsym(h, "AHardwareBuffer_acquire");
++    *(void**)&A.release = shim_dlsym(h, "AHardwareBuffer_release");
++    *(void**)&A.lock = shim_dlsym(h, "AHardwareBuffer_lock");
++    *(void**)&A.unlock = shim_dlsym(h, "AHardwareBuffer_unlock");
++    *(void**)&A.get_nh = shim_dlsym(h, "AHardwareBuffer_getNativeHandle");
++}
++
++static int ahb_ready(void) {
++    pthread_once(&ahb_once, ahb_init_once);
++    if (!A.allocate || !A.describe || !A.acquire || !A.release || !A.lock ||
++        !A.unlock || !A.get_nh) {
++        errno = ENOSYS;
++        return 0;
++    }
++    return 1;
++}
++
++static int ahb_allocate(const AHardwareBuffer_Desc* d, AHardwareBuffer** b) {
++    return ahb_ready() ? A.allocate(d, b) : -1;
++}
++static void ahb_describe(const AHardwareBuffer* b, AHardwareBuffer_Desc* d) { A.describe(b, d); }
++static void ahb_acquire(AHardwareBuffer* b) { A.acquire(b); }
++static void ahb_release(AHardwareBuffer* b) { A.release(b); }
++static int ahb_lock(AHardwareBuffer* b, uint64_t u, int32_t f, const ARect* r, void** p) {
++    return A.lock(b, u, f, r, p);
++}
++static int ahb_unlock(AHardwareBuffer* b, int32_t* f) { return A.unlock(b, f); }
++static const nh_t* ahb_get_native_handle(const AHardwareBuffer* b) { return A.get_nh(b); }
++#else
+ const void* AHardwareBuffer_getNativeHandle(const AHardwareBuffer* b);
++static int ahb_ready(void) { return 1; }
++static int ahb_allocate(const AHardwareBuffer_Desc* d, AHardwareBuffer** b) {
++    return AHardwareBuffer_allocate(d, b);
++}
++static void ahb_describe(const AHardwareBuffer* b, AHardwareBuffer_Desc* d) {
++    AHardwareBuffer_describe(b, d);
++}
++static void ahb_acquire(AHardwareBuffer* b) { AHardwareBuffer_acquire(b); }
++static void ahb_release(AHardwareBuffer* b) { AHardwareBuffer_release(b); }
++static int ahb_lock(AHardwareBuffer* b, uint64_t u, int32_t f, const ARect* r, void** p) {
++    return AHardwareBuffer_lock(b, u, f, r, p);
++}
++static int ahb_unlock(AHardwareBuffer* b, int32_t* f) { return AHardwareBuffer_unlock(b, f); }
++static const nh_t* ahb_get_native_handle(const AHardwareBuffer* b) {
++    return (const nh_t*)AHardwareBuffer_getNativeHandle(b);
++}
++#endif
++
++static int fd_target(int fd, char* out, size_t n) {
++    char p[64];
++    if (fd < 0 || !out || n < 2 || syscall(SYS_fcntl, fd, F_GETFD) < 0) return 0;
++    snprintf(p, sizeof p, "/proc/self/fd/%d", fd);
++    ssize_t z = readlink(p, out, n - 1);
++    if (z <= 0) return 0;
++    out[z] = 0;
++    return 1;
++}
+ 
+ static int ahb_dmabuf_fd(AHardwareBuffer* ahb) {
+-    const nh_t* h = AHardwareBuffer_getNativeHandle(ahb);
+-    if (!h || h->numFds <= 1) return -1;
+-    /* Syscall direct pentru a evita deadlock/hook-uri la dup/fcntl */
+-    return (int)syscall(SYS_fcntl, h->data[1], F_DUPFD_CLOEXEC, 0);   /* data[1] = dmabuf on mobile GPUs */
++    if (!ahb_ready()) return -1;
++    const nh_t* h = ahb_get_native_handle(ahb);
++    if (!h || h->numFds <= 0 || h->numFds > 64 || h->numInts < 0) {
++        errno = ENODATA;
++        return -1;
++    }
++
++    int idx = -1;
++    const char* e = getenv("DRM_AHB_FD_INDEX");
++    if (e && *e) {
++        char* end = NULL;
++        errno = 0;
++        long v = strtol(e, &end, 10);
++        if (errno || !end || *end || v < 0 || v >= h->numFds) {
++            errno = EINVAL;
++            return -1;
++        }
++        idx = (int)v;
++    } else {
++        int matches = 0;
++        for (int i = 0; i < h->numFds; i++) {
++            char target[256];
++            if (!fd_target(h->data[i], target, sizeof target)) continue;
++            if (!strncmp(target, "/dmabuf", 7) && !strstr(target, "AHardwareBuffer")) {
++                idx = i;
++                matches++;
++            }
++        }
++        if (matches != 1) {
++            errno = ENODEV;
++            return -1;
++        }
++    }
++
++    char target[256];
++    if (!fd_target(h->data[idx], target, sizeof target) || strncmp(target, "/dmabuf", 7)) {
++        errno = ENODEV;
++        return -1;
++    }
++    if (getenv("DRM_AHB_DEBUG"))
++        fprintf(stderr, "[drm-ahb] payload fd[%d]=%d -> %s\n", idx, h->data[idx], target);
++    return (int)syscall(SYS_fcntl, h->data[idx], F_DUPFD_CLOEXEC, 0);
+ }
+ 
+ /* ---- global state ---- */
+@@ -58,9 +181,9 @@ static int ahb_dmabuf_fd(AHardwareBuffer* ahb) {
+ 
+ typedef struct {
+     AHardwareBuffer* ahb;
+-    uint32_t w, h, bpp, pitch;
++    uint32_t w, h, bpp, pitch, ahb_fmt;
+     int dmafd; dev_t dev; ino_t ino;
+-    void* map;
++    void* map; size_t map_len;
+     uint32_t key; int foreign;   /* foreign: registered from libgbm, key = gbm_bo_get_handle().u32 */
+ } bo_t;
+ typedef struct { uint32_t id, w, h, fmt, pitch, handle; } fb_t;
+@@ -244,36 +367,77 @@ static uint64_t now_ns(void) {
+ }
+ 
+ /* ---- GEM / bo ---- */
++static int ahb_format_bytes(uint32_t fmt, uint32_t* bytes, uint32_t* bpp) {
++    switch (fmt) {
++    case AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM:
++    case AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM:
++    case AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM:
++    case 5: /* HAL_PIXEL_FORMAT_BGRA_8888 / AHB B8G8R8A8 on the vendor ABI */
++        *bytes = 4; *bpp = 32; return 1;
++    case AHARDWAREBUFFER_FORMAT_R8G8B8_UNORM:
++        *bytes = 3; *bpp = 24; return 1;
++    case AHARDWAREBUFFER_FORMAT_R5G6B5_UNORM:
++        *bytes = 2; *bpp = 16; return 1;
++    case AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT:
++        *bytes = 8; *bpp = 64; return 1;
++    default:
++        errno = ENOTSUP;
++        return 0;
++    }
++}
++
++static int ahb_geometry(const AHardwareBuffer_Desc* d, uint32_t expected_w,
++                        uint32_t expected_h, uint32_t bytes, uint32_t* pitch,
++                        uint64_t* size) {
++    if (!d->width || !d->height || d->width != expected_w || d->height != expected_h ||
++        !d->stride || d->stride < d->width || !bytes || d->stride > UINT32_MAX / bytes) {
++        errno = EIO;
++        return 0;
++    }
++    *pitch = d->stride * bytes;
++    *size = (uint64_t)*pitch * d->height;
++    if (!*size) { errno = EOVERFLOW; return 0; }
++    return 1;
++}
++
+ static int bo_create(uint32_t w, uint32_t h, uint32_t bpp, uint32_t* out, uint64_t* size) {
+     uint32_t fmt;
++    if (!w || !h || !out) { errno = EINVAL; return -1; }
+     switch (bpp) {
+     case 32: fmt = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM; break;
+     case 16: fmt = AHARDWAREBUFFER_FORMAT_R5G6B5_UNORM; break;
+-    case 8:  fmt = AHARDWAREBUFFER_FORMAT_R8_UNORM; break;
++    case 8:  errno = ENOTSUP; return -1; /* R8 is absent from the API-30 contract. */
+     default: errno = EINVAL; return -1;
+     }
+     AHardwareBuffer_Desc d = { .width = w, .height = h, .layers = 1, .format = fmt,
+         .usage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN |
+                  AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT };
+     AHardwareBuffer* ahb = NULL;
+-    if (AHardwareBuffer_allocate(&d, &ahb) || !ahb) { errno = ENOMEM; return -1; }
+-    AHardwareBuffer_describe(ahb, &d);
++    if (ahb_allocate(&d, &ahb) || !ahb) { if (!errno) errno = ENOMEM; return -1; }
++    ahb_describe(ahb, &d);
++    uint32_t pitch = 0;
++    uint64_t total = 0;
++    if (!ahb_geometry(&d, w, h, bpp / 8, &pitch, &total)) {
++        ahb_release(ahb);
++        return -1;
++    }
+     int fd = ahb_dmabuf_fd(ahb);
+-    struct stat st; memset(&st, 0, sizeof st);
+-    if (fd >= 0) fstat(fd, &st);
++    if (fd < 0) { ahb_release(ahb); return -1; }
++    struct stat st;
++    if (fstat(fd, &st)) { int e = errno; close(fd); ahb_release(ahb); errno = e; return -1; }
+ 
+     pthread_mutex_lock(&mu);
+     uint32_t h_ = 0;
+     for (uint32_t i = 1; i <= MAX_BO; i++) if (!bos[i].ahb) { h_ = i; break; }
+     if (!h_) {
+         pthread_mutex_unlock(&mu);
+-        if (fd >= 0) close(fd);
+-        AHardwareBuffer_release(ahb); errno = ENOMEM; return -1;
++        close(fd);
++        ahb_release(ahb); errno = ENOMEM; return -1;
+     }
+     bo_t* b = &bos[h_];
+-    b->ahb = ahb; b->w = w; b->h = h; b->bpp = bpp; b->pitch = d.stride * (bpp / 8);
+-    b->dmafd = fd; b->dev = st.st_dev; b->ino = st.st_ino; b->map = NULL;
+-    if (size) *size = (uint64_t)b->pitch * h;
++    *b = (bo_t){ .ahb = ahb, .w = w, .h = h, .bpp = bpp, .pitch = pitch, .ahb_fmt = fmt,
++                 .dmafd = fd, .dev = st.st_dev, .ino = st.st_ino };
++    if (size) *size = total;
+     pthread_mutex_unlock(&mu);
+     *out = h_;
+     return 0;
+@@ -286,25 +450,35 @@ static int bo_close(uint32_t h) {
+     memset(b, 0, sizeof *b);
+     pthread_mutex_unlock(&mu);
+     in_ahb = 1;
+-    if (c.map) AHardwareBuffer_unlock(c.ahb, NULL);
+-    AHardwareBuffer_release(c.ahb);
++    if (c.map) ahb_unlock(c.ahb, NULL);
++    ahb_release(c.ahb);
+     in_ahb = 0;
+     if (c.dmafd >= 0) close(c.dmafd);
+     return 0;
+ }
+ /* libgbm_ahb calls these (dlsym RTLD_DEFAULT) so AddFB finds the bo by gbm_bo_get_handle().u32 */
+ int drm_ahb_register(AHardwareBuffer* ahb, uint32_t key) {
+-    AHardwareBuffer_Desc d; AHardwareBuffer_describe(ahb, &d);
+-    AHardwareBuffer_acquire(ahb);
++    if (!ahb) { errno = EINVAL; return -1; }
++    if (!ahb_ready()) return -1;
++    ahb_acquire(ahb);
++    AHardwareBuffer_Desc d;
++    ahb_describe(ahb, &d);
++    uint32_t bytes = 0, bpp = 0, pitch = 0;
++    uint64_t size = 0;
++    if (!ahb_format_bytes(d.format, &bytes, &bpp) ||
++        !ahb_geometry(&d, d.width, d.height, bytes, &pitch, &size)) {
++        ahb_release(ahb);
++        return -1;
++    }
+     pthread_mutex_lock(&mu);
+     for (uint32_t i = 1; i <= MAX_BO; i++) if (!bos[i].ahb) {
+-        bos[i].ahb = ahb; bos[i].w = d.width; bos[i].h = d.height; bos[i].bpp = 32;
+-        bos[i].pitch = d.stride * 4; bos[i].dmafd = -1; bos[i].map = NULL;
+-        bos[i].key = key; bos[i].foreign = 1;
++        bos[i] = (bo_t){ .ahb = ahb, .w = d.width, .h = d.height, .bpp = bpp,
++                         .pitch = pitch, .ahb_fmt = d.format, .dmafd = -1,
++                         .key = key, .foreign = 1 };
+         pthread_mutex_unlock(&mu); return (int)i;
+     }
+     pthread_mutex_unlock(&mu);
+-    AHardwareBuffer_release(ahb); errno = ENOMEM; return -1;
++    ahb_release(ahb); errno = ENOMEM; return -1;
+ }
+ void drm_ahb_unregister(AHardwareBuffer* ahb) {
+     uint32_t h = 0;
+@@ -321,7 +495,7 @@ static int prime_to_fd(uint32_t h, uint32_t flags, int* out) {
+     int r = -1;
+     if (src >= 0) r = (int)syscall(SYS_fcntl, src, (flags & O_CLOEXEC) ? F_DUPFD_CLOEXEC : F_DUPFD, 0);
+     pthread_mutex_unlock(&mu);
+-    if (r < 0) { errno = EINVAL; return -1; }
++    if (r < 0) { if (!errno) errno = ENODEV; return -1; }
+     *out = r; return 0;
+ }
+ static int prime_to_handle(int fd, uint32_t* out) {
+@@ -340,12 +514,8 @@ static int prime_to_handle(int fd, uint32_t* out) {
+ static int get_cap(uint64_t cap, uint64_t* v) {
+     switch (cap) {
+     case DRM_CAP_DUMB_BUFFER: case DRM_CAP_TIMESTAMP_MONOTONIC:
+-    case DRM_CAP_ADDFB2_MODIFIERS:
+-#ifdef DRM_CAP_CRTC_IN_VBLANK_EVENT
+-    case DRM_CAP_CRTC_IN_VBLANK_EVENT:
+-#endif
+         *v = 1; return 0;
+-    case DRM_CAP_PRIME: *v = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT; return 0;
++    case DRM_CAP_PRIME: *v = DRM_PRIME_CAP_EXPORT; return 0;
+     case DRM_CAP_DUMB_PREFERRED_DEPTH: *v = 24; return 0;
+     case DRM_CAP_CURSOR_WIDTH: case DRM_CAP_CURSOR_HEIGHT: *v = 64; return 0;
+     default: *v = 0; return 0;
+@@ -448,27 +618,62 @@ int drmIoctl(int fd, unsigned long req, void* arg) {
+ void* mmap(void* a, size_t l, int p, int f, int fd, off_t o) {
+     static void* (*real)(void*, size_t, int, int, int, off_t);
+     if (!in_ahb && fd >= 0 && is_ours(fd)) {
++        if (a || o < 0 || (f & MAP_TYPE) != MAP_SHARED || (f & MAP_FIXED) ||
++            !p || (p & ~(PROT_READ | PROT_WRITE))) {
++            errno = ENOTSUP;
++            return MAP_FAILED;
++        }
+         uint32_t hd = (uint32_t)((uint64_t)o >> MAP_SHIFT);
+-        AHardwareBuffer* ahb = NULL; void* m = NULL;
++        if ((uint64_t)o != ((uint64_t)hd << MAP_SHIFT)) {
++            errno = EINVAL;
++            return MAP_FAILED;
++        }
++        AHardwareBuffer* ahb = NULL;
++        size_t full = 0;
+         pthread_mutex_lock(&mu);
+         bo_t* b = bo_get(hd);
+-        if (b) { ahb = b->ahb; m = b->map; }
++        if (b && b->h && b->pitch <= SIZE_MAX / b->h) {
++            full = (size_t)b->pitch * b->h;
++            if (l == full && !b->map) {
++                ahb = b->ahb;
++                ahb_acquire(ahb); /* keep it alive while lock() runs without mu */
++            }
++        }
+         pthread_mutex_unlock(&mu);
+         if (!ahb) { errno = EINVAL; return MAP_FAILED; }
+-        if (!m) {
+-            void* np = NULL;
+-            in_ahb = 1;   /* mmap performed by gralloc in lock() goes directly to libc */
+-            int rc = AHardwareBuffer_lock(ahb, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
+-                         AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &np);
++
++        void* np = NULL;
++        uint64_t usage = 0;
++        if (p & PROT_READ) usage |= AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
++        if (p & PROT_WRITE) usage |= AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
++        in_ahb = 1;   /* mmap performed by gralloc in lock() goes directly to libc */
++        int rc = ahb_lock(ahb, usage, -1, NULL, &np);
++        in_ahb = 0;
++        if (rc || !np) {
++            ahb_release(ahb);
++            errno = EIO;
++            return MAP_FAILED;
++        }
++
++        int installed = 0;
++        pthread_mutex_lock(&mu);
++        b = bo_get(hd);
++        if (b && b->ahb == ahb && !b->map) {
++            b->map = np;
++            b->map_len = full;
++            installed = 1;
++        }
++        pthread_mutex_unlock(&mu);
++        if (!installed) {
++            in_ahb = 1;
++            ahb_unlock(ahb, NULL);
+             in_ahb = 0;
+-            if (rc || !np) { errno = EINVAL; return MAP_FAILED; }
+-            pthread_mutex_lock(&mu);
+-            b = bo_get(hd);
+-            if (b && b->ahb == ahb) b->map = np;
+-            pthread_mutex_unlock(&mu);
+-            m = np;
++            ahb_release(ahb);
++            errno = EBUSY;
++            return MAP_FAILED;
+         }
+-        return m;
++        ahb_release(ahb);
++        return np;
+     }
+     if (!real) real = dlsym(RTLD_NEXT, "mmap");
+     return real(a, l, p, f, fd, o);
+@@ -478,11 +683,28 @@ int munmap(void* a, size_t l) {
+     static int (*real)(void*, size_t);
+     if (!in_ahb) {
+         AHardwareBuffer* ahb = NULL;
++        int ours = 0;
+         pthread_mutex_lock(&mu);
+-        for (int i = 1; i <= MAX_BO; i++)
+-            if (bos[i].ahb && bos[i].map == a) { ahb = bos[i].ahb; bos[i].map = NULL; break; }
++        for (int i = 1; i <= MAX_BO; i++) if (bos[i].ahb && bos[i].map == a) {
++            ours = 1;
++            if (l == bos[i].map_len) {
++                ahb = bos[i].ahb;
++                ahb_acquire(ahb);
++                bos[i].map = NULL;
++                bos[i].map_len = 0;
++            }
++            break;
++        }
+         pthread_mutex_unlock(&mu);
+-        if (ahb) { in_ahb = 1; AHardwareBuffer_unlock(ahb, NULL); in_ahb = 0; return 0; }
++        if (ours && !ahb) { errno = EINVAL; return -1; }
++        if (ahb) {
++            in_ahb = 1;
++            int rc = ahb_unlock(ahb, NULL);
++            ahb_release(ahb);
++            in_ahb = 0;
++            if (rc) { errno = EIO; return -1; }
++            return 0;
++        }
+     }
+     if (!real) real = dlsym(RTLD_NEXT, "munmap");
+     return real(a, l);
+@@ -547,23 +769,61 @@ void drmModeFreeCrtc(drmModeCrtcPtr c) { free(c); }
+ 
+ 
+ /* ---- framebuffers ---- */
++static int drm_format_matches(const bo_t* b, uint32_t fmt) {
++    switch (b->ahb_fmt) {
++    case AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM:
++        return fmt == DRM_FORMAT_ABGR8888 || fmt == DRM_FORMAT_XBGR8888;
++    case AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM:
++        return fmt == DRM_FORMAT_XBGR8888;
++    case 5: /* HAL_PIXEL_FORMAT_BGRA_8888 */
++        return fmt == DRM_FORMAT_ARGB8888 || fmt == DRM_FORMAT_XRGB8888;
++    case AHARDWAREBUFFER_FORMAT_R8G8B8_UNORM:
++        return fmt == DRM_FORMAT_BGR888;
++    case AHARDWAREBUFFER_FORMAT_R5G6B5_UNORM:
++        return fmt == DRM_FORMAT_RGB565;
++    case AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM:
++        return fmt == DRM_FORMAT_ABGR2101010 || fmt == DRM_FORMAT_XBGR2101010;
++#ifdef DRM_FORMAT_ABGR16161616F
++    case AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT:
++        return fmt == DRM_FORMAT_ABGR16161616F || fmt == DRM_FORMAT_XBGR16161616F;
++#endif
++    default:
++        return 0;
++    }
++}
++
++static int add_fb_locked(bo_t* b, uint32_t w, uint32_t h, uint32_t fmt,
++                         uint32_t pitch, uint32_t* id) {
++    static uint32_t next = FB_BASE;
++    for (int i = 0; i < MAX_FB; i++) if (!fbs[i].id) {
++        fbs[i] = (fb_t){ next, w, h, fmt, pitch, (uint32_t)(b - bos) };
++        *id = next++;
++        return 0;
++    }
++    errno = ENOMEM;
++    return -1;
++}
++
+ int drmModeAddFB2WithModifiers(int fd, uint32_t w, uint32_t h, uint32_t fmt, const uint32_t hs[4],
+         const uint32_t pitches[4], const uint32_t offs[4], const uint64_t mods[4],
+         uint32_t* id, uint32_t flags) {
+-    (void)fd; (void)offs; (void)mods; (void)flags;
++    (void)fd; (void)mods;
++    if (!hs || !pitches || !offs || !id || (flags & DRM_MODE_FB_MODIFIERS)) {
++        errno = ENOTSUP;
++        return -1;
++    }
+     pthread_mutex_lock(&mu);
+     int r = -1;
+     bo_t* bb = bo_lookup(hs[0]);
+-    if (!bb) {
+-        if (getenv("DRM_AHB_DEBUG")) fprintf(stderr, "[drm-ahb] AddFB: unknown handle 0x%x\n", hs[0]);
++    if (!bb || !w || !h || w != bb->w || h != bb->h || pitches[0] != bb->pitch || offs[0] ||
++        hs[1] || hs[2] || hs[3] || pitches[1] || pitches[2] || pitches[3] ||
++        offs[1] || offs[2] || offs[3] || !drm_format_matches(bb, fmt)) {
++        if (getenv("DRM_AHB_DEBUG"))
++            fprintf(stderr, "[drm-ahb] AddFB2: incompatible handle 0x%x format 0x%x\n",
++                    hs[0], fmt);
+         errno = EINVAL;
+     } else {
+-        static uint32_t next = FB_BASE;
+-        for (int i = 0; i < MAX_FB; i++) if (!fbs[i].id) {
+-            fbs[i] = (fb_t){ next, w, h, fmt, pitches[0], (uint32_t)(bb - bos) };
+-            *id = next++; r = 0; break;
+-        }
+-        if (r) errno = ENOMEM;
++        r = add_fb_locked(bb, w, h, fmt, pitches[0], id);
+     }
+     pthread_mutex_unlock(&mu);
+     return r;
+@@ -574,9 +834,21 @@ int drmModeAddFB2(int fd, uint32_t w, uint32_t h, uint32_t fmt, const uint32_t h
+ }
+ int drmModeAddFB(int fd, uint32_t w, uint32_t h, uint8_t depth, uint8_t bpp, uint32_t pitch,
+         uint32_t handle, uint32_t* id) {
+-    (void)depth; (void)bpp;
+-    uint32_t hs[4] = { handle }, p[4] = { pitch }, o[4] = { 0 };
+-    return drmModeAddFB2WithModifiers(fd, w, h, 0, hs, p, o, NULL, id, 0);
++    (void)fd;
++    if (!id || !w || !h) { errno = EINVAL; return -1; }
++    pthread_mutex_lock(&mu);
++    bo_t* bb = bo_lookup(handle);
++    int valid_depth = (bpp == 32 && (depth == 24 || depth == 32)) ||
++                      (bpp == 16 && depth == 16);
++    int r = -1;
++    if (!bb || w != bb->w || h != bb->h || pitch != bb->pitch || bpp != bb->bpp ||
++        !valid_depth) {
++        errno = EINVAL;
++    } else {
++        r = add_fb_locked(bb, w, h, 0, pitch, id);
++    }
++    pthread_mutex_unlock(&mu);
++    return r;
+ }
+ int drmModeRmFB(int fd, uint32_t id) {
+     (void)fd;
+@@ -647,13 +919,18 @@ int drmHandleEvent(int fd, drmEventContextPtr ctx) {
+     return 0;
+ }
+ 
+-/* ---- replaces /dev/dri nodes: intercepted open/close/dup (requires LD_PRELOAD) ---- */
+-/* DRM_AHB_NODE=card9,renderD199 : only these nodes are fake (the rest of /dev/dri remains real).
+- * Unset: any card or renderD node is replaced. */
++/* ---- replaces reserved /dev/dri nodes: intercepted open/close/dup (requires LD_PRELOAD) ---- */
++/* Explicit opt-in only: DRM_AHB_NODE=card9,renderD199.  When unset, all real
++ * /dev/dri paths and enumeration remain untouched. */
++static int fake_nodes_enabled(void) {
++    const char* e = getenv("DRM_AHB_NODE");
++    return e && *e;
++}
+ static int node_for(const char* prefix, const char* dflt, char* out, size_t n) {
+     const char* e = getenv("DRM_AHB_NODE");
+     size_t pl = strlen(prefix);
+-    if (!e || !*e) { snprintf(out, n, "%s", dflt); return 1; }
++    (void)dflt;
++    if (!e || !*e) return 0;
+     for (const char* t = e; *t;) {
+         const char* c = strchr(t, ',');
+         size_t tl = c ? (size_t)(c - t) : strlen(t);
+@@ -666,7 +943,7 @@ static int is_drm_path(const char* p) {
+     if (!p || strncmp(p, "/dev/dri/", 9)) return 0;
+     p += 9;
+     const char* e = getenv("DRM_AHB_NODE");
+-    if (!e || !*e) return !strncmp(p, "card", 4) || !strncmp(p, "renderD", 7);
++    if (!e || !*e) return 0;
+     size_t l = strlen(p);
+     for (const char* t = e; *t;) {
+         const char* c = strchr(t, ',');
+@@ -677,6 +954,7 @@ static int is_drm_path(const char* p) {
+     return 0;
+ }
+ static int path_type(const char* p) {
++    if (!is_drm_path(p)) return -1;
+     return !strncmp(p + 9, "renderD", 7) ? DRM_NODE_RENDER : DRM_NODE_PRIMARY;
+ }
+ 
+@@ -792,6 +1070,7 @@ static drmDevicePtr dev_new(void) {
+ }
+ int drmGetDevices2(uint32_t flags, drmDevicePtr devices[], int max) {
+     (void)flags;
++    if (!fake_nodes_enabled()) return 0;
+     if (!devices || max < 1) return 1;
+ 
+     drmDevicePtr dev = dev_new();
+@@ -1099,6 +1378,7 @@ char* drmGetRenderDeviceNameFromFd(int fd) { (void)fd; return node_path("renderD
+ 
+ int drmGetDeviceFromDevId(dev_t id, uint32_t flags, drmDevicePtr* out) {
+     (void)id; (void)flags;
++    if (!fake_nodes_enabled()) { *out = NULL; return -ENODEV; }
+     *out = dev_new();
+     return *out ? 0 : -ENOMEM;
+ }
+diff --git a/makefile b/makefile
+index b028d40..d35f9ef 100644
+--- a/makefile
++++ b/makefile
+@@ -72,8 +72,10 @@ GBM_LIBS := -ldl -lnativewindow
+ PREFIX     ?= /data/data/com.termux/files/usr
+ DRM_DIR    := API/drm
+ DRM_SRC    := $(wildcard $(DRM_DIR)/Scripts/*.c)
++DRM_DEPS   := API/Vulkan/Include/shim_dl.h
+ DRM_OUT    := $(BUILD)/libdrm.so.2
+-DRM_CFLAGS := -D_GNU_SOURCE -I$(PREFIX)/include -I$(PREFIX)/include/libdrm
++DRM_CFLAGS := -IAPI/Vulkan/Include -I$(PREFIX)/include -I$(PREFIX)/include/libdrm
++DRM_LIBS   := -ldl -lnativewindow
+ 
+ # ---- DRI (VA-API) ----
+ DRI_DIR    := API/dri
+@@ -152,6 +154,7 @@ ifeq ($(GLIBC),1)
+ CFLAGS += -D_GNU_SOURCE= -DSHIM_GLIBC
+ GL_LIBS := $(filter-out -lc++,$(GL_LIBS))
+ GBM_LIBS := -ldl -lpthread
++DRM_LIBS := -ldl -lpthread
+ endif
+ 
+ # ---- OpenCL ----
+@@ -215,9 +218,9 @@ $(GBM_OUT): $(GBM_SRC) $(GBM_DEPS)
+ 	$(CC) $(CFLAGS) $(GBM_DEFS) -shared -Wl,-soname,libgbm.so.1 $(GBM_SRC) -o $@ $(LDFLAGS) $(GBM_LIBS)
+ 	cp $(GBM_OUT) $(BUILD)/libgbm.so
+ 
+-$(DRM_OUT): $(DRM_SRC)
++$(DRM_OUT): $(DRM_SRC) $(DRM_DEPS)
+ 	@mkdir -p $(BUILD)
+-	$(CC) $(CFLAGS) $(DRM_CFLAGS) -shared -Wl,-soname,libdrm.so.2 $^ -o $@ $(LDFLAGS) -ldl -lnativewindow
++	$(CC) $(CFLAGS) $(DRM_CFLAGS) -shared -Wl,-soname,libdrm.so.2 $(DRM_SRC) -o $@ $(LDFLAGS) $(DRM_LIBS)
+ 	cp $(DRM_OUT) $(BUILD)/libdrm.so
+ 
+ $(DRI_OUT): $(DRI_SRC) $(DRI_DEPS)
+
