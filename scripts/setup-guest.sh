@@ -184,27 +184,30 @@ printf '%s\0' "$HOME"/Mali_Termux-WSI/build-guest/bc_glsl/*.comp |
 out=$HOME/Mali_Termux-WSI/build-guest
 zenfox=/opt/proot-sphal/lib/zenfox
 zenfox_drm=/opt/proot-sphal/lib/zenfox-drm
-install -d /opt/proot-sphal/bin "$zenfox" "$zenfox_drm"
-# Keep the fake DRM out of the default loader path; older installs had it here.
-rm -f "$zenfox/libdrm.so" "$zenfox/libdrm.so.2"
+zenfox_opencl=/opt/proot-sphal/lib/zenfox-opencl
+install -d /opt/proot-sphal/bin "$zenfox" "$zenfox_drm" "$zenfox_opencl"
+# Keep optional shims out of the default loader path; older installs had them here.
+rm -f "$zenfox/libdrm.so" "$zenfox/libdrm.so.2" "$zenfox/libOpenCL.so" "$zenfox/libOpenCL.so.1"
 install -m 0755 "$repo/scripts/proot-sphal-run" /opt/proot-sphal/bin/
 install -m 0755 "$repo/scripts/proot-wayland-run" /opt/proot-sphal/bin/
 for lib in libvulkan.so.1 libgbm.so.1 libGLESv2.so.2 libGLESv1_CM.so.1 \
     libEGL.so.1 libGL.so.1 libGLU.so.1 libglut.so.3 libglfw.so.3 \
-    libOpenCL.so.1 libOpenVG.so.1; do
+    libOpenVG.so.1; do
     install -m 0755 "$out/$lib" "$zenfox/"
 done
 for lib in libdrm.so.2; do
     install -m 0755 "$out/$lib" "$zenfox_drm/"
 done
 ln -sfn libdrm.so.2 "$zenfox_drm/libdrm.so"
+install -m 0755 "$out/libOpenCL.so.1" "$zenfox_opencl/"
+ln -sfn libOpenCL.so.1 "$zenfox_opencl/libOpenCL.so"
 for link in \
     libvulkan.so:libvulkan.so.1 libgbm.so:libgbm.so.1 \
     libGLESv2.so:libGLESv2.so.2 libGLESv3.so:libGLESv2.so.2 \
     libGLESv3.so.3:libGLESv2.so.2 libGLESv1_CM.so:libGLESv1_CM.so.1 \
     libEGL.so:libEGL.so.1 libGL.so:libGL.so.1 libGLX.so:libGL.so.1 \
     libGLX.so.0:libGL.so.1 libGLU.so:libGLU.so.1 libglut.so:libglut.so.3 \
-    libglfw.so:libglfw.so.3 libOpenCL.so:libOpenCL.so.1 \
+    libglfw.so:libglfw.so.3 \
     libOpenVG.so:libOpenVG.so.1; do
     ln -sfn "${link#*:}" "$zenfox/${link%%:*}"
 done

@@ -37,6 +37,10 @@ and exposes no scanout hardware.
   source change and requalification.
 - **Android Vulkan HAL** is selected independently by `MALI_ICD_LIB` when the
   process loads ZenFox `libvulkan.so.1`.
+- **OpenCL** uses the guest's system ICD by default. The ZenFox 1.0 baseline is
+  installed under `lib/zenfox-opencl` and loaded only with
+  `PROOT_SPHAL_OPENCL=1`; otherwise ffmpeg and mpv resolve their required
+  `OPENCL_1.2` symbols from the guest.
 - **stock Termux:X11** receives those images through standard DRI3; there is no
   project-private client/server protocol to keep in sync.
 

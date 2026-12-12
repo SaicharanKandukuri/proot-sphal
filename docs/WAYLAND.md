@@ -106,6 +106,8 @@ These are known gaps, not regressions relative to the X11 path:
   submitting thread; there is no `linux-drm-syncobj-v1` timeline.
 - **EGL has no `wl_shm` fallback.** A compositor without `linux-dmabuf`
   produces no EGL window. Vulkan does fall back.
+- **OpenCL is opt-in.** Media clients resolve the guest's `libOpenCL` by
+  default; set `PROOT_SPHAL_OPENCL=1` for the ZenFox 1.0 shim.
 
 ## Qualification
 

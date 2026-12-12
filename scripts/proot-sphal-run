@@ -75,7 +75,12 @@ if [ "${PROOT_SPHAL_DRM:-0}" = 1 ] && [ -r "$root/lib/zenfox-drm/libdrm.so.2" ];
     drm_preload=":$root/lib/zenfox-drm/libdrm.so.2"
 fi
 export LD_PRELOAD="$bridge/libhybris-common.so.1${drm_preload}${LD_PRELOAD:+:$LD_PRELOAD}"
-export LD_LIBRARY_PATH="$zenfox:$bridge${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [ "${PROOT_SPHAL_OPENCL:-0}" = 1 ] && [ -d "$root/lib/zenfox-opencl" ]; then
+    LD_LIBRARY_PATH="$root/lib/zenfox-opencl:$zenfox:$bridge${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+else
+    LD_LIBRARY_PATH="$zenfox:$bridge${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+export LD_LIBRARY_PATH
 # shortcut: immutable RGBA8 rejects BGRA uploads; re-enable texture storage after the GLX probe passes.
 : "${GLX_HIDE_EXT=GL_ARB_texture_storage}"
 export GLX_HIDE_EXT

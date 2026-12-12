@@ -162,7 +162,8 @@ docker run --rm --platform linux/arm64 \
 
         zenfox=$prefix/lib/zenfox
         zenfox_drm=$prefix/lib/zenfox-drm
-        install -d "$zenfox_drm"
+        zenfox_opencl=$prefix/lib/zenfox-opencl
+        install -d "$zenfox_drm" "$zenfox_opencl"
         install -m 0755 /work/src/mali_termux_wsi/build/libvulkan.so.1 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libgbm.so.1 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libdrm.so.2 "$zenfox_drm/"
@@ -173,7 +174,7 @@ docker run --rm --platform linux/arm64 \
         install -m 0755 /work/src/mali_termux_wsi/build/libGLU.so.1 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libglut.so.3 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libglfw.so.3 "$zenfox/"
-        install -m 0755 /work/src/mali_termux_wsi/build/libOpenCL.so.1 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libOpenCL.so.1 "$zenfox_opencl/"
         install -m 0755 /work/src/mali_termux_wsi/build/libOpenVG.so.1 "$zenfox/"
         install -d "$prefix/share/zenfox/bc_shaders"
         install -m 0644 /work/src/mali_termux_wsi/API/Vulkan/bc_shaders/*.spv \
@@ -182,6 +183,7 @@ docker run --rm --platform linux/arm64 \
         ln -s libvulkan.so.1 "$zenfox/libvulkan.so"
         ln -s libgbm.so.1 "$zenfox/libgbm.so"
         ln -s libdrm.so.2 "$zenfox_drm/libdrm.so"
+        ln -s libOpenCL.so.1 "$zenfox_opencl/libOpenCL.so"
         ln -s libGLESv2.so.2 "$zenfox/libGLESv2.so"
         ln -s libGLESv2.so.2 "$zenfox/libGLESv3.so"
         ln -s libGLESv2.so.2 "$zenfox/libGLESv3.so.3"
@@ -193,7 +195,6 @@ docker run --rm --platform linux/arm64 \
         ln -s libGLU.so.1 "$zenfox/libGLU.so"
         ln -s libglut.so.3 "$zenfox/libglut.so"
         ln -s libglfw.so.3 "$zenfox/libglfw.so"
-        ln -s libOpenCL.so.1 "$zenfox/libOpenCL.so"
         ln -s libOpenVG.so.1 "$zenfox/libOpenVG.so"
 
         loader_symbols=$(nm -D --defined-only "$zenfox/libvulkan.so.1" |
@@ -303,6 +304,7 @@ docker run --rm --platform linux/arm64 \
         )
         for file in "${!sonames[@]}"; do
             elf=$zenfox/$file
+            [ "$file" = libOpenCL.so.1 ] && elf=$zenfox_opencl/$file
             readelf -h "$elf" | grep -Eq "Machine:.*AArch64"
             readelf -dW "$elf" | grep -Fq "Library soname: [${sonames[$file]}]"
             ! readelf -dW "$elf" | grep -Fq "Shared library: [libnativewindow.so]"
@@ -312,13 +314,13 @@ docker run --rm --platform linux/arm64 \
             <(sed -n "s/^X(\(cl[A-Za-z0-9_]*\))$/\1/p" \
                 /work/src/mali_termux_wsi/API/CL/Include/cl_list.h | sort) \
             <(nm -D --defined-only --with-symbol-versions \
-                "$zenfox/libOpenCL.so.1" | \
+                "$zenfox_opencl/libOpenCL.so.1" | \
                 awk "\$3 ~ /^cl/ { sub(/@@OPENCL_1.0$/, \"\", \$3); print \$3 }" | sort)
         opencl_count=$(nm -D --defined-only --with-symbol-versions \
-            "$zenfox/libOpenCL.so.1" | awk "\$3 ~ /^cl/ { print \$3 }" | wc -l)
+            "$zenfox_opencl/libOpenCL.so.1" | awk "\$3 ~ /^cl/ { print \$3 }" | wc -l)
         [[ $opencl_count -eq 66 ]]
         ! nm -D --defined-only --with-symbol-versions \
-            "$zenfox/libOpenCL.so.1" | awk "\$3 ~ /^cl/ { print \$3 }" | \
+            "$zenfox_opencl/libOpenCL.so.1" | awk "\$3 ~ /^cl/ { print \$3 }" | \
             grep -Ev "@@OPENCL_1.0$"
 
         for forbidden in ahb_drv_video.so; do
@@ -369,7 +371,8 @@ for required in \
     lib/zenfox/libGLU.so.1 \
     lib/zenfox/libglut.so.3 \
     lib/zenfox/libglfw.so.3 \
-    lib/zenfox/libOpenCL.so.1 \
+    lib/zenfox-opencl/libOpenCL.so \
+    lib/zenfox-opencl/libOpenCL.so.1 \
     lib/zenfox/libOpenVG.so.1 \
     share/zenfox/bc_shaders/bc1_dec.spv \
     share/zenfox/bc_shaders/bc7_enc.spv \

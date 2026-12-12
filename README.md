@@ -3,8 +3,8 @@
 Run [ZenFox's Mali graphics shims](https://github.com/ZenFox3/Mali_Termux-WSI)
 in an AArch64 glibc guest on Android. The build includes EGL, GLES, GL/GLX,
 Vulkan, OpenVG, GLU, GLUT, GLFW, GBM, a kernel-less DRM render node, and an
-OpenCL 1.0 shim. It does not ship vendor libraries or the experimental DRI/VA
-work.
+opt-in OpenCL 1.0 shim. Media apps use the guest's system OpenCL by default.
+It does not ship vendor libraries or the experimental DRI/VA work.
 
 The current launcher expects a readable
 `/vendor/lib64/egl/libGLES_mali.so` and Android's
@@ -195,6 +195,9 @@ cp -a "$HOME/Mali_Termux-WSI/build-guest"/lib*.so* /opt/proot-sphal/lib/zenfox/
 install -d /opt/proot-sphal/lib/zenfox-drm
 mv /opt/proot-sphal/lib/zenfox/libdrm.so* /opt/proot-sphal/lib/zenfox-drm/
 ln -sfn libdrm.so.2 /opt/proot-sphal/lib/zenfox-drm/libdrm.so
+install -d /opt/proot-sphal/lib/zenfox-opencl
+mv /opt/proot-sphal/lib/zenfox/libOpenCL.so* /opt/proot-sphal/lib/zenfox-opencl/
+ln -sfn libOpenCL.so.1 /opt/proot-sphal/lib/zenfox-opencl/libOpenCL.so
 ln -sfn libGL.so.1 /opt/proot-sphal/lib/zenfox/libGLX.so
 ln -sfn libGL.so.1 /opt/proot-sphal/lib/zenfox/libGLX.so.0
 install -m644 "$HOME/Mali_Termux-WSI/API/Vulkan/bc_shaders/"*.spv \
