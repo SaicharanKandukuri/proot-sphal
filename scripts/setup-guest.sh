@@ -129,7 +129,8 @@ done
 apply_patches "$HOME/libhybris" .proot-sphal-setup \
     "$repo"/patches/libhybris/*.patch
 apply_patches "$HOME/Mali_Termux-WSI" .proot-sphal-setup \
-    "$repo"/patches/mali-termux-wsi/0015-*.patch
+    "$repo"/patches/mali-termux-wsi/0015-*.patch \
+    "$repo"/patches/mali-termux-wsi/0016-*.patch
 
 spv=$HOME/.local/spirv-cross
 cmake -S "$HOME/SPIRV-Cross" -B "$HOME/SPIRV-Cross/build-proot" -G Ninja \
