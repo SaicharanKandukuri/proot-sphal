@@ -161,9 +161,11 @@ docker run --rm --platform linux/arm64 \
         done
 
         zenfox=$prefix/lib/zenfox
+        zenfox_drm=$prefix/lib/zenfox-drm
+        install -d "$zenfox_drm"
         install -m 0755 /work/src/mali_termux_wsi/build/libvulkan.so.1 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libgbm.so.1 "$zenfox/"
-        install -m 0755 /work/src/mali_termux_wsi/build/libdrm.so.2 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libdrm.so.2 "$zenfox_drm/"
         install -m 0755 /work/src/mali_termux_wsi/build/libGLESv2.so.2 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libGLESv1_CM.so.1 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libEGL.so.1 "$zenfox/"
@@ -179,7 +181,7 @@ docker run --rm --platform linux/arm64 \
 
         ln -s libvulkan.so.1 "$zenfox/libvulkan.so"
         ln -s libgbm.so.1 "$zenfox/libgbm.so"
-        ln -s libdrm.so.2 "$zenfox/libdrm.so"
+        ln -s libdrm.so.2 "$zenfox_drm/libdrm.so"
         ln -s libGLESv2.so.2 "$zenfox/libGLESv2.so"
         ln -s libGLESv2.so.2 "$zenfox/libGLESv3.so"
         ln -s libGLESv2.so.2 "$zenfox/libGLESv3.so.3"
@@ -358,8 +360,8 @@ for required in \
     lib/zenfox/libvulkan.so \
     lib/zenfox/libvulkan.so.1 \
     lib/zenfox/libgbm.so.1 \
-    lib/zenfox/libdrm.so \
-    lib/zenfox/libdrm.so.2 \
+    lib/zenfox-drm/libdrm.so \
+    lib/zenfox-drm/libdrm.so.2 \
     lib/zenfox/libGLESv2.so.2 \
     lib/zenfox/libGLESv1_CM.so.1 \
     lib/zenfox/libEGL.so.1 \

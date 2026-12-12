@@ -71,8 +71,8 @@ PATH=${guest_path:+$guest_path:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bi
 export PATH
 
 drm_preload=
-if [ "${PROOT_SPHAL_DRM:-0}" = 1 ] && [ -r "$zenfox/libdrm.so.2" ]; then
-    drm_preload=":$zenfox/libdrm.so.2"
+if [ "${PROOT_SPHAL_DRM:-0}" = 1 ] && [ -r "$root/lib/zenfox-drm/libdrm.so.2" ]; then
+    drm_preload=":$root/lib/zenfox-drm/libdrm.so.2"
 fi
 export LD_PRELOAD="$bridge/libhybris-common.so.1${drm_preload}${LD_PRELOAD:+:$LD_PRELOAD}"
 export LD_LIBRARY_PATH="$zenfox:$bridge${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

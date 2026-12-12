@@ -192,6 +192,9 @@ install -Dm755 "$repo/scripts/proot-sphal-run" /opt/proot-sphal/bin/proot-sphal-
 install -Dm755 "$repo/scripts/proot-wayland-run" /opt/proot-sphal/bin/proot-wayland-run
 install -d /opt/proot-sphal/lib/zenfox /opt/proot-sphal/share/zenfox/bc_shaders
 cp -a "$HOME/Mali_Termux-WSI/build-guest"/lib*.so* /opt/proot-sphal/lib/zenfox/
+install -d /opt/proot-sphal/lib/zenfox-drm
+mv /opt/proot-sphal/lib/zenfox/libdrm.so* /opt/proot-sphal/lib/zenfox-drm/
+ln -sfn libdrm.so.2 /opt/proot-sphal/lib/zenfox-drm/libdrm.so
 ln -sfn libGL.so.1 /opt/proot-sphal/lib/zenfox/libGLX.so
 ln -sfn libGL.so.1 /opt/proot-sphal/lib/zenfox/libGLX.so.0
 install -m644 "$HOME/Mali_Termux-WSI/API/Vulkan/bc_shaders/"*.spv \
