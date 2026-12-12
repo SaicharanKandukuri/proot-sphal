@@ -3,7 +3,7 @@
 The qualification results below were produced with the previous source lock,
 ZenFox revision `3e23b8cf8c97acb70cae2e5887f0a4995e628e12`. The current lock
 moves to the uDroid Wayland-WSI head
-`d5cdf22d3d8fe21841cfc2ac7c76007ddc601562`; that head requires requalification.
+`2904e199a00b794fc6ed3f1512d943d44b62df4c`; that head requires requalification.
 Only the EGL and Vulkan targets have been compiled so far.
 
 That previous lock's clean Jammy-based `scripts/build.sh` run packaged its GL,

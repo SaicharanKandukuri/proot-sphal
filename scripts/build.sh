@@ -65,6 +65,7 @@ git -C "$output/src/libhybris" diff --check
 
 zenfox_patches=(
     0015-rebase-glibc-stack-on-wayland-wsi.patch
+    0016-fake-drm-on-wayland-wsi.patch
 )
 for patch_name in "${zenfox_patches[@]}"; do
     patch=$repo_root/patches/mali-termux-wsi/$patch_name
@@ -145,7 +146,7 @@ docker run --rm --platform linux/arm64 \
             make -C /work/src/mali_termux_wsi -j"$(nproc)" \
                 GLIBC=1 TARGET=aarch64-linux-gnu PREFIX=/usr \
                 SCANNER=/usr/bin/wayland-scanner \
-                vulkan gbm gles gles1 egl gl glu glut glfw cl vg \
+                vulkan gbm drm gles gles1 egl gl glu glut glfw cl vg \
                 build/bc_glsl/stamp
 
         shader_dir=/work/src/mali_termux_wsi/API/Vulkan/bc_shaders
@@ -162,6 +163,7 @@ docker run --rm --platform linux/arm64 \
         zenfox=$prefix/lib/zenfox
         install -m 0755 /work/src/mali_termux_wsi/build/libvulkan.so.1 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libgbm.so.1 "$zenfox/"
+        install -m 0755 /work/src/mali_termux_wsi/build/libdrm.so.2 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libGLESv2.so.2 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libGLESv1_CM.so.1 "$zenfox/"
         install -m 0755 /work/src/mali_termux_wsi/build/libEGL.so.1 "$zenfox/"
@@ -177,6 +179,7 @@ docker run --rm --platform linux/arm64 \
 
         ln -s libvulkan.so.1 "$zenfox/libvulkan.so"
         ln -s libgbm.so.1 "$zenfox/libgbm.so"
+        ln -s libdrm.so.2 "$zenfox/libdrm.so"
         ln -s libGLESv2.so.2 "$zenfox/libGLESv2.so"
         ln -s libGLESv2.so.2 "$zenfox/libGLESv3.so"
         ln -s libGLESv2.so.2 "$zenfox/libGLESv3.so.3"
@@ -316,7 +319,7 @@ docker run --rm --platform linux/arm64 \
             "$zenfox/libOpenCL.so.1" | awk "\$3 ~ /^cl/ { print \$3 }" | \
             grep -Ev "@@OPENCL_1.0$"
 
-        for forbidden in libdrm.so libdrm.so.2 ahb_drv_video.so; do
+        for forbidden in ahb_drv_video.so; do
             [[ ! -e $zenfox/$forbidden ]] || {
                 printf "forbidden experimental artifact staged: %s\n" "$forbidden" >&2
                 exit 1
@@ -355,6 +358,8 @@ for required in \
     lib/zenfox/libvulkan.so \
     lib/zenfox/libvulkan.so.1 \
     lib/zenfox/libgbm.so.1 \
+    lib/zenfox/libdrm.so \
+    lib/zenfox/libdrm.so.2 \
     lib/zenfox/libGLESv2.so.2 \
     lib/zenfox/libGLESv1_CM.so.1 \
     lib/zenfox/libEGL.so.1 \

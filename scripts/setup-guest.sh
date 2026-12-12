@@ -161,7 +161,7 @@ CFLAGS="$common_flags" CXXFLAGS="$common_flags" \
 LDFLAGS="-L$spv/lib -Wl,-z,noexecstack" \
     make -C "$HOME/Mali_Termux-WSI" -j"$jobs" GLIBC=1 TARGET=aarch64-linux-gnu \
         PREFIX=/usr SCANNER=/usr/bin/wayland-scanner BUILD=build-guest \
-        vulkan gbm gles gles1 egl gl glu glut glfw cl vg \
+        vulkan gbm drm gles gles1 egl gl glu glut glfw cl vg \
         build-guest/bc_glsl/stamp
 
 shader_dir=$HOME/Mali_Termux-WSI/API/Vulkan/bc_shaders
@@ -185,13 +185,13 @@ zenfox=/opt/proot-sphal/lib/zenfox
 install -d /opt/proot-sphal/bin "$zenfox"
 install -m 0755 "$repo/scripts/proot-sphal-run" /opt/proot-sphal/bin/
 install -m 0755 "$repo/scripts/proot-wayland-run" /opt/proot-sphal/bin/
-for lib in libvulkan.so.1 libgbm.so.1 libGLESv2.so.2 libGLESv1_CM.so.1 \
+for lib in libvulkan.so.1 libgbm.so.1 libdrm.so.2 libGLESv2.so.2 libGLESv1_CM.so.1 \
     libEGL.so.1 libGL.so.1 libGLU.so.1 libglut.so.3 libglfw.so.3 \
     libOpenCL.so.1 libOpenVG.so.1; do
     install -m 0755 "$out/$lib" "$zenfox/"
 done
 for link in \
-    libvulkan.so:libvulkan.so.1 libgbm.so:libgbm.so.1 \
+    libvulkan.so:libvulkan.so.1 libgbm.so:libgbm.so.1 libdrm.so:libdrm.so.2 \
     libGLESv2.so:libGLESv2.so.2 libGLESv3.so:libGLESv2.so.2 \
     libGLESv3.so.3:libGLESv2.so.2 libGLESv1_CM.so:libGLESv1_CM.so.1 \
     libEGL.so:libEGL.so.1 libGL.so:libGL.so.1 libGLX.so:libGL.so.1 \

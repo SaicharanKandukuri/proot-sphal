@@ -17,10 +17,11 @@ neither sets `DISPLAY` to a value of its own, and neither replaces the guest's
 system libraries. Vendor libraries are loaded from the
 running Android system and remain subject to SELinux and device permissions.
 
-No Mesa, Zink, Panfrost, fake DRM/KMS interposer, DRI/VA driver, root access,
-patched display server, or proprietary binary is part of the artifact. The
-draft fake-DRM source patches remain development material and are not applied
-by the production build.
+No Mesa, Zink, Panfrost, DRI/VA driver, root access, patched display server,
+or proprietary binary is part of the artifact. The packaged kernel-less
+`libdrm.so.2` interposes `/dev/dri/*` and backs buffers with AHardwareBuffer so
+a render node exists without a kernel DRM device; it is not a real KMS driver
+and exposes no scanout hardware.
 
 ## Layer responsibilities
 

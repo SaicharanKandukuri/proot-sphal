@@ -24,7 +24,7 @@ jobs:
       - name: Check canonical patch inventory
         run: |
           test "$(find patches/libhybris -name '*.patch' | wc -l)" -eq 5
-          test "$(find patches/mali-termux-wsi -name '*.patch' | wc -l)" -eq 13
+          test "$(find patches/mali-termux-wsi -name '*.patch' | wc -l)" -eq 14
           test ! -e patches/sysvk
           test ! -e patches/xmem-wsi
           test ! -e patches/termux-x11
@@ -32,8 +32,10 @@ jobs:
       - name: Check production ZenFox target boundary
         run: |
           selected=$(sed -n '/^zenfox_patches=(/,/^)/{s/^[[:space:]]*//; /\.patch$/p;}' scripts/build.sh)
-          test "$selected" = '0015-rebase-glibc-stack-on-wayland-wsi.patch'
-          grep -Fq 'vulkan gbm gles gles1 egl gl glu glut glfw cl' scripts/build.sh
-          ! grep -Eq '(^|[[:space:]])(drm|dri|all)([[:space:]]|$)' <<< \
+          grep -Fxq '0015-rebase-glibc-stack-on-wayland-wsi.patch' <<< "$selected"
+          grep -Fxq '0016-fake-drm-on-wayland-wsi.patch' <<< "$selected"
+          test "$(grep -c . <<< "$selected")" -eq 2
+          grep -Fq 'vulkan gbm drm gles gles1 egl gl glu glut glfw cl' scripts/build.sh
+          ! grep -Eq '(^|[[:space:]])(dri|all)([[:space:]]|$)' <<< \
             "$(grep -A4 'make -C /work/src/mali_termux_wsi' scripts/build.sh)"
           grep -Fq '78b75e2d99ccf038fd525ba1effad3ebe7b6aeb4' build/source-lock.json

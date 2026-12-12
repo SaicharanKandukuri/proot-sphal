@@ -31,6 +31,12 @@ apt install -y weston wayland-utils vulkan-tools glmark2-wayland \
   libwayland-client0 libwayland-egl1 libwayland-cursor0
 ```
 
+The runtime ships a kernel-less libdrm interposer. Opening `/dev/dri/card*` or
+`/dev/dri/renderD*` returns a fake device backed by AHardwareBuffer, so
+GBM/EGL dmabuf clients work without a kernel render node. `proot-wayland-run`
+preloads it by default; set `PROOT_SPHAL_DRM=0` to disable it. The nodes are
+virtual, so they may not appear in `ls /dev/dri`.
+
 The compositor and the client must share `XDG_RUNTIME_DIR`, and the socket must
 exist before the launcher runs:
 
@@ -66,7 +72,8 @@ export WAYLAND_DISPLAY=wayland-0
 ```
 
 The smoke script checks `wayland-info`, `weston-simple-egl`, optional
-`weston-simple-dmabuf-egl`, `vkcube --wsi wayland`, optional
+`weston-simple-dmabuf-egl` (through the fake render node),
+`vkcube --wsi wayland`, optional
 `glmark2-es2-wayland`, GTK4, and mpv. Each case writes a log under `$OUT` and
 times out instead of hanging.
 
@@ -82,11 +89,12 @@ MALI_ICD_LIB=/vendor/lib64/hw/vulkan.mali.so \
 
 These are known gaps, not regressions relative to the X11 path:
 
-- **No compositor is packaged.** KWin, Mutter, and Weston need a DRM render
-  node or a display backend. The ZenFox GBM-over-AHardwareBuffer and fake DRM
-  shims are intentionally excluded from this artifact, so a compositor that
-  expects a GBM device does not start here. Nested Weston on X11 avoids that
-  requirement for testing.
+- **No compositor is packaged.** KWin, Mutter, and Weston expect a DRM render
+  node or a display backend. The packaged kernel-less `libdrm.so.2` fakes
+  `/dev/dri/card*` and `renderD*` and backs buffers with AHardwareBuffer;
+  `proot-wayland-run` enables it by default, and `PROOT_SPHAL_DRM=0` disables
+  it. This covers dmabuf clients such as `weston-simple-dmabuf-egl`; it does
+  not make a full KMS compositor work without a display backend.
 - **AFBC versus linear.** The EGL dma-buf import passes no modifier and the
   Vulkan path can export an optimal-tiled AHardwareBuffer. A compositor that
   reads the buffer as linear shows corruption. Use `VULKAN_DMABUF=1` or

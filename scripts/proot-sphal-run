@@ -70,7 +70,11 @@ IFS=$old_ifs
 PATH=${guest_path:+$guest_path:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-export LD_PRELOAD="$bridge/libhybris-common.so.1${LD_PRELOAD:+:$LD_PRELOAD}"
+drm_preload=
+if [ "${PROOT_SPHAL_DRM:-0}" = 1 ] && [ -r "$zenfox/libdrm.so.2" ]; then
+    drm_preload=":$zenfox/libdrm.so.2"
+fi
+export LD_PRELOAD="$bridge/libhybris-common.so.1${drm_preload}${LD_PRELOAD:+:$LD_PRELOAD}"
 export LD_LIBRARY_PATH="$zenfox:$bridge${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # shortcut: immutable RGBA8 rejects BGRA uploads; re-enable texture storage after the GLX probe passes.
 : "${GLX_HIDE_EXT=GL_ARB_texture_storage}"

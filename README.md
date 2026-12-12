@@ -2,8 +2,9 @@
 
 Run [ZenFox's Mali graphics shims](https://github.com/ZenFox3/Mali_Termux-WSI)
 in an AArch64 glibc guest on Android. The build includes EGL, GLES, GL/GLX,
-Vulkan, OpenVG, GLU, GLUT, GLFW, GBM, and an OpenCL 1.0 shim. It does not
-ship vendor libraries or the experimental fake-DRM/DRI work.
+Vulkan, OpenVG, GLU, GLUT, GLFW, GBM, a kernel-less DRM render node, and an
+OpenCL 1.0 shim. It does not ship vendor libraries or the experimental DRI/VA
+work.
 
 The current launcher expects a readable
 `/vendor/lib64/egl/libGLES_mali.so` and Android's
@@ -139,7 +140,7 @@ git -C libhybris checkout --detach 7079712a42ea2754adf747e70c6cc75764c8596e
 git clone https://github.com/Linux-on-droid/android-headers-30.git
 git -C android-headers-30 checkout --detach a6261c5cce8e945868b68318e867e382dea4bffd
 git clone https://github.com/SaicharanKandukuri/Mali_Termux-WSI.git
-git -C Mali_Termux-WSI checkout --detach d5cdf22d3d8fe21841cfc2ac7c76007ddc601562
+git -C Mali_Termux-WSI checkout --detach 2904e199a00b794fc6ed3f1512d943d44b62df4c
 git clone https://github.com/KhronosGroup/Vulkan-Headers.git
 git -C Vulkan-Headers checkout --detach d277a0a3cda9c682708c93279f0c72cd6b0ae3f3
 git clone https://github.com/KhronosGroup/SPIRV-Cross.git
@@ -176,6 +177,8 @@ make -C common install && make -C hardware install
 
 git -C "$HOME/Mali_Termux-WSI" apply \
   "$repo"/patches/mali-termux-wsi/0015-rebase-glibc-stack-on-wayland-wsi.patch
+git -C "$HOME/Mali_Termux-WSI" apply \
+  "$repo"/patches/mali-termux-wsi/0016-fake-drm-on-wayland-wsi.patch
 common_flags="-O2 -g0 -Wall -fPIC -D_LARGEFILE64_SOURCE"
 common_flags+=" -include $HOME/android-headers-30/android/log.h"
 common_flags+=" -I$HOME/Vulkan-Headers/include -I$HOME/android-headers-30 -I$spv/include"
@@ -183,7 +186,7 @@ CFLAGS="$common_flags" CXXFLAGS="$common_flags" \
 LDFLAGS="-L$spv/lib -Wl,-z,noexecstack" \
   make -C "$HOME/Mali_Termux-WSI" -j"$jobs" GLIBC=1 TARGET=aarch64-linux-gnu \
   PREFIX=/usr SCANNER="$(command -v wayland-scanner)" BUILD=build-guest \
-  vulkan gbm gles gles1 egl gl glu glut glfw cl vg bcshaders
+  vulkan gbm drm gles gles1 egl gl glu glut glfw cl vg bcshaders
 
 install -Dm755 "$repo/scripts/proot-sphal-run" /opt/proot-sphal/bin/proot-sphal-run
 install -Dm755 "$repo/scripts/proot-wayland-run" /opt/proot-sphal/bin/proot-wayland-run
@@ -195,7 +198,7 @@ install -m644 "$HOME/Mali_Termux-WSI/API/Vulkan/bc_shaders/"*.spv \
   /opt/proot-sphal/share/zenfox/bc_shaders/
 ```
 
-The manual target list intentionally omits fake DRM/DRI. If your distro uses
+The manual target list includes the fake DRM render node and omits DRI/VA. If your distro uses
 different library or scanner paths, adjust those paths, not the pinned
 source revisions. [Qualification](docs/QUALIFICATION.md) records what has
 actually been tested.

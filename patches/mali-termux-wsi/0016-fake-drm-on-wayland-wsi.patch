@@ -1,0 +1,592 @@
+From: uDroid graphics runtime
+Subject: [PATCH] drm: carry the fake render node on the Wayland WSI head
+
+Rebase the kernel-less libdrm interposer onto the current Wayland WSI source.
+It fakes /dev/dri card and render nodes, backs dumb buffers with
+AHardwareBuffer, and registers GBM buffers by handle, so GBM/EGL dmabuf
+clients can run without a kernel DRM device.
+
+The rebase includes the fd-duplication contract and registry identity guards
+from the earlier glibc stack, builds against libhybris for glibc guests, and
+pulls the API-level header so AHardwareBuffer declarations are visible.
+diff --git a/API/drm/Scripts/libdrm_ahb.c b/API/drm/Scripts/libdrm_ahb.c
+index ed8cbef..e87cb6c 100644
+--- a/API/drm/Scripts/libdrm_ahb.c
++++ b/API/drm/Scripts/libdrm_ahb.c
+@@ -7,6 +7,7 @@
+ #ifndef _GNU_SOURCE
+ #define _GNU_SOURCE
+ #endif
++#include <android/api-level.h>
+ #include <android/hardware_buffer.h>
+ #include <dlfcn.h>
+ #include <errno.h>
+@@ -30,6 +31,11 @@
+ #include <xf86drmMode.h>
+ #include <inttypes.h>
+ 
++/* Added after API 30; keep the fake node buildable against the pinned headers. */
++#ifndef AHARDWAREBUFFER_FORMAT_R8_UNORM
++#define AHARDWAREBUFFER_FORMAT_R8_UNORM 0x38
++#endif
++
+ /* ---- Helper macro pentru dlsym ---- */
+ #define REAL(ret, name, args) \
+     static ret (*real) args; \
+@@ -69,8 +75,16 @@ typedef struct { uint64_t user; uint32_t crtc, seq; uint64_t ns; } ev_t;
+ static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+ static bo_t bos[MAX_BO + 1];
+ static fb_t fbs[MAX_FB];
+-static int devs[MAX_DEV];
+-static uint8_t devtype[MAX_DEV];   /* DRM_NODE_PRIMARY / DRM_NODE_RENDER */
++typedef struct {
++    int used;
++    int public_fd;
++    int guard_fd;
++    uint64_t eventfd_id;
++    uint64_t generation;
++    uint8_t type;   /* DRM_NODE_PRIMARY / DRM_NODE_RENDER */
++} fake_fd_t;
++static fake_fd_t devs[MAX_DEV];
++static uint64_t dev_generation;
+ 
+ /* true while inside AHardwareBuffer_lock/unlock/release: internal mmap/munmap go directly to libc */
+ static __thread int in_ahb;
+@@ -172,41 +186,215 @@ static void mode_init(void) {
+     mode_ok = 1;
+ }
+ 
+-static int node_type(int fd) {
+-    int r = -1;
+-    if (fd < 0) return -1;
++static int raw_close_fd(int fd) { return (int)syscall(SYS_close, fd); }
++static int raw_dup_cloexec(int fd) {
++    return (int)syscall(SYS_fcntl, fd, F_DUPFD_CLOEXEC, 0);
++}
++static int raw_dup_cloexec_away(int fd, int avoid) {
++    int r = raw_dup_cloexec(fd);
++    if (r < 0 || r != avoid) return r;
++    int r2 = raw_dup_cloexec(fd); /* r occupies avoid, so this cannot return it. */
++    int e = errno;
++    raw_close_fd(r);
++    errno = e;
++    return r2;
++}
++
++static int raw_eventfd_id(int fd, uint64_t* out) {
++    char path[64], buf[1024];
++    if (fd < 0 || !out) { errno = EINVAL; return 0; }
++    snprintf(path, sizeof path, "/proc/self/fdinfo/%d", fd);
++    int pfd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC, 0);
++    if (pfd < 0) return 0;
++    ssize_t n = (ssize_t)syscall(SYS_read, pfd, buf, sizeof buf - 1);
++    int e = errno;
++    raw_close_fd(pfd);
++    errno = e;
++    if (n < 0) return 0;
++    if (n == 0) { errno = EIO; return 0; }
++    buf[n] = 0;
++
++    const char* key = "eventfd-id:";
++    char* s = strstr(buf, key);
++    if (!s) { errno = ENODATA; return 0; }
++    s += strlen(key);
++    while (*s == ' ' || *s == '\t') s++;
++    if (*s < '0' || *s > '9') { errno = ENODATA; return 0; }
++    uint64_t id = 0;
++    do {
++        unsigned digit = (unsigned)(*s++ - '0');
++        if (id > (UINT64_MAX - digit) / 10) { errno = EOVERFLOW; return 0; }
++        id = id * 10 + digit;
++    } while (*s >= '0' && *s <= '9');
++    if (*s != '\n' && *s != '\r' && *s != 0) { errno = ENODATA; return 0; }
++    *out = id;
++    return 1;
++}
++
++static int dev_free_slot_locked(void) {
++    for (int i = 0; i < MAX_DEV; i++) if (!devs[i].used) return i;
++    return -1;
++}
++
++static int dev_insert_locked(int public_fd, int guard_fd, uint64_t id, int type) {
++    int slot = dev_free_slot_locked();
++    if (slot < 0) { errno = EMFILE; return 0; }
++    if (!++dev_generation) ++dev_generation;
++    devs[slot] = (fake_fd_t){ .used = 1, .public_fd = public_fd,
++        .guard_fd = guard_fd, .eventfd_id = id, .generation = dev_generation,
++        .type = (uint8_t)type };
++    return 1;
++}
++
++static int dev_clear_generation_locked(int slot, uint64_t generation) {
++    if (slot < 0 || slot >= MAX_DEV || !devs[slot].used ||
++        devs[slot].generation != generation) return 0;
++    memset(&devs[slot], 0, sizeof devs[slot]);
++    return 1;
++}
++
++typedef enum { DEV_ID_TRANSIENT = -1, DEV_ID_NO = 0, DEV_ID_MATCH = 1 } dev_id_result_t;
++typedef struct {
++    int slot;
++    int public_fd;
++    uint64_t generation;
++    uint64_t eventfd_id;
++    uint8_t type;
++} dev_snapshot_t;
++
++static int dev_snapshot(int fd, dev_snapshot_t* out) {
++    int found = 0;
+     pthread_mutex_lock(&mu);
+-    for (int i = 0; i < MAX_DEV; i++) if (devs[i] == fd) { r = devtype[i]; break; }
++    for (int i = 0; i < MAX_DEV; i++) if (devs[i].used && devs[i].public_fd == fd) {
++        *out = (dev_snapshot_t){ .slot = i, .public_fd = devs[i].public_fd,
++            .generation = devs[i].generation, .eventfd_id = devs[i].eventfd_id,
++            .type = devs[i].type };
++        found = 1;
++        break;
++    }
+     pthread_mutex_unlock(&mu);
+-    return r;
++    return found;
+ }
+ 
+-static int is_ours(int fd) {
+-    return node_type(fd) >= 0;
++static int dev_snapshot_matches_locked(const dev_snapshot_t* s) {
++    return s->slot >= 0 && s->slot < MAX_DEV && devs[s->slot].used &&
++           devs[s->slot].generation == s->generation &&
++           devs[s->slot].public_fd == s->public_fd &&
++           devs[s->slot].eventfd_id == s->eventfd_id;
+ }
+ 
+-static int is_kms(int fd) {
+-    return node_type(fd) == DRM_NODE_PRIMARY;
++/* Retire only the record observed before a definitive candidate failure.
++ * A transient guard-fd probe cannot prove which endpoint is safe to close, so
++ * preserve the exact record and make aliasing callers fail before replacement. */
++static dev_id_result_t dev_retire_snapshot(const dev_snapshot_t* s, int candidate_error) {
++    pthread_mutex_lock(&mu);
++    if (dev_snapshot_matches_locked(s)) {
++        uint64_t guard_id = 0;
++        int guard = devs[s->slot].guard_fd;
++        int guard_ok = raw_eventfd_id(guard, &guard_id);
++        if (!guard_ok) {
++            int e = errno;
++            if (e != EBADF && e != ENODATA) {
++                pthread_mutex_unlock(&mu);
++                errno = e;
++                return DEV_ID_TRANSIENT;
++            }
++        }
++        int close_guard = guard_ok && guard_id == s->eventfd_id;
++        if (dev_clear_generation_locked(s->slot, s->generation) && close_guard)
++            raw_close_fd(guard);
++    }
++    pthread_mutex_unlock(&mu);
++    errno = candidate_error;
++    return DEV_ID_NO;
+ }
+ 
+-/* ---- A. Macro + registrare fd ---- */
+-static void dev_register(int fd, int type) {
+-    if (fd < 0) return;
+-    int done = 0;
++static dev_id_result_t dev_identity(int fd, int* type, uint64_t* out_id, int* out_pin) {
++    if (fd < 0) return DEV_ID_NO;
++    dev_snapshot_t snapshot;
++    if (!dev_snapshot(fd, &snapshot)) return DEV_ID_NO;
++
++    int pin = raw_dup_cloexec(fd);
++    if (pin < 0) {
++        int e = errno;
++        if (e == EBADF) return dev_retire_snapshot(&snapshot, e);
++        return DEV_ID_TRANSIENT;
++    }
++    uint64_t candidate_id = 0;
++    if (!raw_eventfd_id(pin, &candidate_id)) {
++        int e = errno;
++        raw_close_fd(pin);
++        if (e == EBADF || e == ENODATA) return dev_retire_snapshot(&snapshot, e);
++        errno = e;
++        return DEV_ID_TRANSIENT;
++    }
++
++    /* The observed record may be replaced before final validation.  Treat that
++     * churn as retryable, never as an ordinary source suitable for untracked
++     * numeric-fd duplication. */
++    dev_id_result_t result = DEV_ID_TRANSIENT;
++    errno = EAGAIN;
+     pthread_mutex_lock(&mu);
+-    for (int i = 0; i < MAX_DEV; i++)          /* întâi o intrare existentă */
+-        if (devs[i] == fd) { devtype[i] = (uint8_t)type; done = 1; break; }
+-    for (int i = 0; i < MAX_DEV && !done; i++) /* apoi un slot gol */
+-        if (!devs[i]) { devs[i] = fd; devtype[i] = (uint8_t)type; done = 1; }
++    if (dev_snapshot_matches_locked(&snapshot)) {
++        uint64_t guard_id = 0;
++        int guard = devs[snapshot.slot].guard_fd;
++        if (!raw_eventfd_id(guard, &guard_id)) {
++            int e = errno;
++            if (e == EBADF || e == ENODATA) {
++                dev_clear_generation_locked(snapshot.slot, snapshot.generation);
++                result = DEV_ID_NO;
++            } else {
++                result = DEV_ID_TRANSIENT;
++            }
++            errno = e;
++        } else if (guard_id == snapshot.eventfd_id && candidate_id == snapshot.eventfd_id) {
++            if (type) *type = snapshot.type;
++            if (out_id) *out_id = snapshot.eventfd_id;
++            result = DEV_ID_MATCH;
++        } else {
++            /* A raw close/reuse is outside the interposer contract.  Retire the
++             * stale record; close only a guard proven to be the same generation. */
++            int close_guard = guard_id == snapshot.eventfd_id;
++            if (dev_clear_generation_locked(snapshot.slot, snapshot.generation) && close_guard)
++                raw_close_fd(guard);
++            errno = ESTALE;
++            result = DEV_ID_NO;
++        }
++    }
+     pthread_mutex_unlock(&mu);
+-    if (!done && getenv("DRM_AHB_DEBUG"))
+-        fprintf(stderr, "[drm-ahb] dev table full, fd %d not tracked\n", fd);
++    if (result == DEV_ID_MATCH && out_pin)
++        *out_pin = pin;
++    else
++        raw_close_fd(pin);
++    return result;
++}
++
++static int node_type(int fd) {
++    int type = -1;
++    return dev_identity(fd, &type, NULL, NULL) == DEV_ID_MATCH ? type : -1;
+ }
+ 
+-static void dev_unregister(int fd) {
+-    if (fd < 0) return;
++static int is_ours(int fd) {
++    return node_type(fd) >= 0;
++}
++
++static int is_kms(int fd) {
++    return node_type(fd) == DRM_NODE_PRIMARY;
++}
++
++/* ---- A. Fake-device fd identity ---- */
++static void dev_unregister_public(int fd) {
+     pthread_mutex_lock(&mu);
+-    for (int i = 0; i < MAX_DEV; i++) if (devs[i] == fd) { devs[i] = 0; devtype[i] = 0; }
++    for (int i = 0; i < MAX_DEV; i++) if (devs[i].used && devs[i].public_fd == fd) {
++        uint64_t generation = devs[i].generation, guard_id = 0;
++        int guard = devs[i].guard_fd;
++        int guard_read = raw_eventfd_id(guard, &guard_id);
++        int e = errno;
++        if (!guard_read && e != EBADF && e != ENODATA) break;
++        int guard_ok = guard_read && guard_id == devs[i].eventfd_id;
++        if (dev_clear_generation_locked(i, generation) && guard_ok) raw_close_fd(guard);
++        break;
++    }
+     pthread_mutex_unlock(&mu);
+ }
+ 
+@@ -354,10 +542,31 @@ static int get_cap(uint64_t cap, uint64_t* v) {
+ 
+ /* ---- device / fd ---- */
+ static int dev_open(int type) {
+-    int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+-    if (fd < 0) return -1;
+-    dev_register(fd, type);
+-    return fd;
++    int guard = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
++    if (guard < 0) return -1;
++    uint64_t guard_id = 0, public_id = 0;
++    if (!raw_eventfd_id(guard, &guard_id)) {
++        int e = errno; raw_close_fd(guard); errno = e; return -1;
++    }
++    int public_fd = raw_dup_cloexec(guard);
++    if (public_fd < 0 || !raw_eventfd_id(public_fd, &public_id) || public_id != guard_id) {
++        int e = public_fd < 0 ? errno : ESTALE;
++        if (public_fd >= 0) raw_close_fd(public_fd);
++        raw_close_fd(guard);
++        errno = e;
++        return -1;
++    }
++    pthread_mutex_lock(&mu);
++    int ok = dev_insert_locked(public_fd, guard, guard_id, type);
++    pthread_mutex_unlock(&mu);
++    if (!ok) {
++        int e = errno;
++        raw_close_fd(public_fd);
++        raw_close_fd(guard);
++        errno = e;
++        return -1;
++    }
++    return public_fd;
+ }
+ 
+ int drmOpen(const char* n, const char* b) { (void)n; (void)b; return dev_open(DRM_NODE_PRIMARY); }
+@@ -680,53 +889,205 @@ static int path_type(const char* p) {
+     return !strncmp(p + 9, "renderD", 7) ? DRM_NODE_RENDER : DRM_NODE_PRIMARY;
+ }
+ 
+-/* ---- B. close / dup / fcntl ---- */
++/* ---- B. close / dup ---- */
++/* Return 1 for a tracked fake fd, 0 for an ordinary fd, and -1 when a tracked
++ * source could not be pinned safely. */
++static int dev_prepare_alias(int oldfd, int avoid, int* guard, int* type, uint64_t* id) {
++    int g = -1;
++    dev_id_result_t identity = dev_identity(oldfd, type, id, &g);
++    if (identity == DEV_ID_TRANSIENT) return -1;
++    if (identity == DEV_ID_NO) return 0;
++    if (g == avoid) {
++        int pinned = raw_dup_cloexec_away(g, avoid);
++        int e = errno;
++        raw_close_fd(g);
++        if (pinned < 0) { errno = e; return -1; }
++        g = pinned;
++    }
++    uint64_t guard_id = 0;
++    if (!raw_eventfd_id(g, &guard_id) || guard_id != *id) {
++        int e = ESTALE;
++        raw_close_fd(g);
++        errno = e;
++        return -1;
++    }
++    *guard = g;
++    return 1;
++}
++
++static int dev_can_replace_locked(int fd) {
++    if (dev_free_slot_locked() >= 0) return 1;
++    for (int i = 0; i < MAX_DEV; i++)
++        if (devs[i].used && (devs[i].public_fd == fd || devs[i].guard_fd == fd)) return 1;
++    return 0;
++}
++
++/* dup2/dup3 have already replaced fd under mu.  The private guard belongs to
++ * this registry and no supported interposed mutation can change it while mu is
++ * held, so cleanup must not allocate another fd after destructive replacement.
++ * If an internal guard was replaced, leave the public endpoint open untracked. */
++static void dev_purge_replaced_locked(int fd) {
++    for (int i = 0; i < MAX_DEV; i++) if (devs[i].used &&
++        (devs[i].public_fd == fd || devs[i].guard_fd == fd)) {
++        uint64_t generation = devs[i].generation;
++        int guard = devs[i].guard_fd;
++        int close_guard = devs[i].public_fd == fd;
++        if (dev_clear_generation_locked(i, generation) && close_guard) raw_close_fd(guard);
++        break;
++    }
++}
++
++static dev_id_result_t fd_identity_direct(int fd, uint64_t expected) {
++    uint64_t id = 0;
++    if (raw_eventfd_id(fd, &id)) return id == expected ? DEV_ID_MATCH : DEV_ID_NO;
++    return errno == EBADF || errno == ENODATA ? DEV_ID_NO : DEV_ID_TRANSIENT;
++}
++
+ int close(int fd) {
+     REAL(int, close, (int));
+-    dev_unregister(fd);          /* înainte de close, ca să nu ștergi un fd refolosit de alt thread */
++    dev_unregister_public(fd);
+     return real(fd);
+ }
+ int dup(int oldfd) {
+     REAL(int, dup, (int));
+-    int t = node_type(oldfd), r = real(oldfd);
+-    if (r >= 0 && t >= 0) dev_register(r, t);
++    int guard = -1, type = -1;
++    uint64_t id = 0;
++    int tracked = dev_prepare_alias(oldfd, -1, &guard, &type, &id);
++    if (tracked < 0) return -1;
++    /* Duplicate from the validated pin, not the numeric source fd: another
++     * thread may close and reuse oldfd after dev_prepare_alias returns. */
++    int r = tracked ? real(guard) : real(oldfd);
++    if (r < 0 || !tracked) {
++        if (guard >= 0) raw_close_fd(guard);
++        return r;
++    }
++    pthread_mutex_lock(&mu);
++    int ok = dev_insert_locked(r, guard, id, type);
++    pthread_mutex_unlock(&mu);
++    if (!ok) {
++        int e = errno; raw_close_fd(r); raw_close_fd(guard); errno = e; return -1;
++    }
+     return r;
+ }
+ int dup2(int oldfd, int newfd) {
+     REAL(int, dup2, (int, int));
+-    int t = node_type(oldfd), r = real(oldfd, newfd);
+-    if (r >= 0 && oldfd != newfd) {
+-        dev_unregister(r);                       /* newfd a fost înlocuit */
+-        if (t >= 0) dev_register(r, t);
++    if (oldfd == newfd || newfd < 0) return real(oldfd, newfd);
++    int guard = -1, type = -1;
++    uint64_t id = 0;
++    int tracked = dev_prepare_alias(oldfd, newfd, &guard, &type, &id);
++    if (tracked < 0) return -1;
++    if (!tracked) {
++        pthread_mutex_lock(&mu);
++        int r = real(oldfd, newfd);
++        if (r >= 0) dev_purge_replaced_locked(newfd);
++        pthread_mutex_unlock(&mu);
++        return r;
++    }
++
++    pthread_mutex_lock(&mu);
++    if (!dev_can_replace_locked(newfd)) {
++        pthread_mutex_unlock(&mu);
++        raw_close_fd(guard);
++        errno = EMFILE;
++        return -1;
++    }
++    int r = real(guard, newfd);
++    if (r < 0) {
++        int e = errno; pthread_mutex_unlock(&mu); raw_close_fd(guard); errno = e; return -1;
+     }
++    dev_purge_replaced_locked(newfd);
++    int ok = dev_insert_locked(newfd, guard, id, type);
++    int e = errno;
++    pthread_mutex_unlock(&mu);
++    if (!ok) { raw_close_fd(newfd); raw_close_fd(guard); errno = e; return -1; }
+     return r;
+ }
+ int dup3(int oldfd, int newfd, int flags) {
+     REAL(int, dup3, (int, int, int));
+-    int t = node_type(oldfd), r = real(oldfd, newfd, flags);
+-    if (r >= 0) {
+-        dev_unregister(r);
+-        if (t >= 0) dev_register(r, t);
++    if (oldfd == newfd || newfd < 0 || (flags & ~O_CLOEXEC))
++        return real(oldfd, newfd, flags);
++    int guard = -1, type = -1;
++    uint64_t id = 0;
++    int tracked = dev_prepare_alias(oldfd, newfd, &guard, &type, &id);
++    if (tracked < 0) return -1;
++    if (!tracked) {
++        pthread_mutex_lock(&mu);
++        int r = real(oldfd, newfd, flags);
++        if (r >= 0) dev_purge_replaced_locked(newfd);
++        pthread_mutex_unlock(&mu);
++        return r;
+     }
+-    return r;
+-}
+-int fcntl(int fd, int cmd, ...) {
+-    REAL(int, fcntl, (int, int, ...));
+-    va_list ap; va_start(ap, cmd);
+-    long a = 0;
+-    if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC || cmd == F_SETFD || cmd == F_SETFL ||
+-        cmd == F_GETLK || cmd == F_SETLK || cmd == F_SETLKW) {
+-        a = va_arg(ap, long);
++
++    pthread_mutex_lock(&mu);
++    if (!dev_can_replace_locked(newfd)) {
++        pthread_mutex_unlock(&mu);
++        raw_close_fd(guard);
++        errno = EMFILE;
++        return -1;
+     }
+-    va_end(ap);
+-    int r = real(fd, cmd, a);
+-    if (r >= 0 && (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC)) {
+-        int t = node_type(fd);
+-        if (t >= 0) dev_register(r, t);
++    int r = real(guard, newfd, flags);
++    if (r < 0) {
++        int e = errno; pthread_mutex_unlock(&mu); raw_close_fd(guard); errno = e; return -1;
+     }
++    dev_purge_replaced_locked(newfd);
++    int ok = dev_insert_locked(newfd, guard, id, type);
++    int e = errno;
++    pthread_mutex_unlock(&mu);
++    if (!ok) { raw_close_fd(newfd); raw_close_fd(guard); errno = e; return -1; }
+     return r;
+ }
+ 
++#ifndef CLOSE_RANGE_CLOEXEC
++#define CLOSE_RANGE_CLOEXEC (1U << 2)
++#endif
++#ifndef CLOSE_RANGE_UNSHARE
++#define CLOSE_RANGE_UNSHARE (1U << 1)
++#endif
++
++int close_range(unsigned int first, unsigned int last, int flags) {
++    static int (*real)(unsigned int, unsigned int, int);
++    if (!real) real = (int (*)(unsigned int, unsigned int, int))dlsym(RTLD_NEXT, "close_range");
++    if (!real) { errno = ENOSYS; return -1; }
++    /* A process-global fake-fd registry cannot follow a thread-local fd-table
++     * split.  Reject UNSHARE even before the first fake open and when combined
++     * with CLOEXEC, so future opens cannot enter an already-diverged table. */
++    if ((unsigned int)flags & CLOSE_RANGE_UNSHARE) { errno = EOPNOTSUPP; return -1; }
++    if ((unsigned int)flags & ~(CLOSE_RANGE_CLOEXEC | CLOSE_RANGE_UNSHARE))
++        return real(first, last, flags);
++    if (first > last) return real(first, last, flags);
++    if ((unsigned int)flags & CLOSE_RANGE_CLOEXEC) return real(first, last, flags);
++
++    pthread_mutex_lock(&mu);
++    int rc = real(first, last, flags);
++    if (rc < 0) { pthread_mutex_unlock(&mu); return rc; }
++    for (int i = 0; i < MAX_DEV; i++) if (devs[i].used) {
++        unsigned int pub = (unsigned int)devs[i].public_fd;
++        unsigned int guard = (unsigned int)devs[i].guard_fd;
++        int pub_in = pub >= first && pub <= last;
++        int guard_in = guard >= first && guard <= last;
++        if (!pub_in && !guard_in) continue;
++
++        uint64_t generation = devs[i].generation;
++        int paired = -1;
++        dev_id_result_t peer = DEV_ID_NO;
++        if (pub_in && !guard_in) {
++            peer = fd_identity_direct(devs[i].guard_fd, devs[i].eventfd_id);
++            if (peer == DEV_ID_MATCH) paired = devs[i].guard_fd;
++        } else if (guard_in && !pub_in) {
++            peer = fd_identity_direct(devs[i].public_fd, devs[i].eventfd_id);
++            if (peer == DEV_ID_MATCH) paired = devs[i].public_fd;
++        }
++        if (peer == DEV_ID_TRANSIENT) continue;
++        if (dev_clear_generation_locked(i, generation) && paired >= 0) raw_close_fd(paired);
++    }
++    pthread_mutex_unlock(&mu);
++    return rc;
++}
++
++/* Only dup(), dup2(), and dup3() preserve fake-device identity.  Generic
++ * fcntl() stays in libc; descriptors made with F_DUPFD or F_DUPFD_CLOEXEC are
++ * valid eventfd copies but intentionally outside the fake-device contract. */
++
+ /* ---- C. open / access ---- */
+ static int real_open(const char* p, int fl, mode_t m) {
+     REAL(int, open, (const char*, int, ...));
+diff --git a/makefile b/makefile
+index 8a0e5a2..9d6a445 100644
+--- a/makefile
++++ b/makefile
+@@ -87,8 +87,14 @@ GBM_LIBS := -ldl -lnativewindow
+ PREFIX     ?= /data/data/com.termux/files/usr
+ DRM_DIR    := API/drm
+ DRM_SRC    := $(wildcard $(DRM_DIR)/Scripts/*.c)
++DRM_DEPS   := API/Vulkan/Include/shim_dl.h
+ DRM_OUT    := $(BUILD)/libdrm.so.2
+-DRM_CFLAGS := -D_GNU_SOURCE -I$(PREFIX)/include -I$(PREFIX)/include/libdrm
++DRM_CFLAGS := -IAPI/Vulkan/Include -I$(PREFIX)/include -I$(PREFIX)/include/libdrm
++ifeq ($(GLIBC),1)
++DRM_LIBS   := -ldl -lpthread
++else
++DRM_LIBS   := -ldl -lnativewindow
++endif
+ 
+ # ---- DRI (VA-API) ----
+ DRI_DIR    := API/dri
+@@ -287,9 +293,9 @@ $(GBM_OUT): $(GBM_SRC) $(GBM_DEPS)
+ 	$(CC) $(CFLAGS) $(GBM_DEFS) -shared -Wl,-soname,libgbm.so.1 $(GBM_SRC) -o $@ $(LDFLAGS) $(GBM_LIBS)
+ 	cp $(GBM_OUT) $(BUILD)/libgbm.so
+ 
+-$(DRM_OUT): $(DRM_SRC)
++$(DRM_OUT): $(DRM_SRC) $(DRM_DEPS)
+ 	@mkdir -p $(BUILD)
+-	$(CC) $(CFLAGS) $(DRM_CFLAGS) -shared -Wl,-soname,libdrm.so.2 $^ -o $@ $(LDFLAGS) -ldl -lnativewindow
++	$(CC) $(CFLAGS) $(DRM_CFLAGS) -shared -Wl,-soname,libdrm.so.2 $(DRM_SRC) -o $@ $(LDFLAGS) $(DRM_LIBS)
+ 	cp $(DRM_OUT) $(BUILD)/libdrm.so
+ 
+ $(DRI_OUT): $(DRI_SRC) $(DRI_DEPS)

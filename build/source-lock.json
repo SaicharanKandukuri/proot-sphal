@@ -12,7 +12,7 @@
     },
     "mali_termux_wsi": {
       "url": "https://github.com/SaicharanKandukuri/Mali_Termux-WSI.git",
-      "revision": "d5cdf22d3d8fe21841cfc2ac7c76007ddc601562"
+      "revision": "2904e199a00b794fc6ed3f1512d943d44b62df4c"
     },
     "vulkan_headers": {
       "url": "https://github.com/KhronosGroup/Vulkan-Headers.git",

@@ -17,6 +17,8 @@ Environment:
   WAYLAND_DISPLAY      socket name, or an absolute socket path (default wayland-0)
   XDG_RUNTIME_DIR      directory holding the socket (default /tmp/udroid-wayland-<uid>)
   MALI_ICD_LIB         Android Vulkan HAL for Vulkan commands
+  PROOT_SPHAL_DRM      1 (default) preloads the fake /dev/dri render node;
+                       0 leaves /dev/dri to the guest
 EOF
 }
 
@@ -60,6 +62,13 @@ export WAYLAND_DISPLAY="$display"
     printf 'Start a compositor first and point WAYLAND_DISPLAY at its socket.\n' >&2
     exit 2
 }
+
+# A compositor and dmabuf clients expect /dev/dri nodes. The packaged
+# kernel-less libdrm interposer provides them; opt out with PROOT_SPHAL_DRM=0.
+if [ -z "${PROOT_SPHAL_DRM+x}" ]; then
+    PROOT_SPHAL_DRM=1
+fi
+export PROOT_SPHAL_DRM
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 exec "$script_dir/proot-sphal-run" "$sphal" "$@"
