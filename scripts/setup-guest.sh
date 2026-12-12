@@ -40,7 +40,7 @@ apt-get install -y --no-install-recommends \
     libxcb-xkb-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev \
     libxshmfence-dev libzstd-dev mesa-utils meson ninja-build ocl-icd-opencl-dev \
     pkg-config python3 python3-mako python3-packaging python3-yaml \
-    vulkan-tools vkmark wayland-protocols xz-utils
+    vulkan-tools vkmark wayland-protocols wayland-utils xz-utils
 
 source_field() {
     python3 - "$lock" "$1" "$2" <<'PY'
@@ -242,6 +242,11 @@ Build finished. In the guest, with the matching Termux:X11 Android app open:
 
 For Vulkan, choose your readable /vendor/lib64/hw/vulkan*.so HAL, then run:
   MALI_ICD_LIB=/vendor/lib64/hw/vulkan.mali.so /opt/proot-sphal/bin/proot-sphal-run /vendor/lib64/egl/libGLES_mali.so vkmark --fullscreen --winsys xcb --present-mode fifo
+
+For Wayland clients, start a compositor inside the guest first (for example
+weston --backend=x11-backend.so), then:
+  /opt/proot-sphal/bin/proot-wayland-run /vendor/lib64/egl/libGLES_mali.so wayland-info
+See docs/WAYLAND.md for the nested-Weston test recipe.
 
 If the Mali loader reports a missing library in a vendor subdirectory, export
 HYBRIS_EXTRA_LIB_DIRS=/vendor/lib64/<your-device-subdirectory> and retry.

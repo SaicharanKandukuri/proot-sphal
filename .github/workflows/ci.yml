@@ -17,7 +17,8 @@ jobs:
       - name: Check scripts and verifier
         run: |
           bash -n scripts/build.sh scripts/proot-sphal-run \
-            scripts/proot-vulkan-x11-run
+            scripts/proot-vulkan-x11-run scripts/proot-wayland-run \
+            scripts/wayland-smoke.sh
           python3 -m py_compile packaging/verify_libhybris.py
           python3 -m json.tool build/source-lock.json >/dev/null
       - name: Check canonical patch inventory
@@ -31,7 +32,7 @@ jobs:
       - name: Check production ZenFox target boundary
         run: |
           selected=$(sed -n '/^zenfox_patches=(/,/^)/{s/^[[:space:]]*//; /\.patch$/p;}' scripts/build.sh)
-          test "$selected" = '0015-rebase-glibc-stack-on-zenfox-3e23b8c.patch'
+          test "$selected" = '0015-rebase-glibc-stack-on-wayland-wsi.patch'
           grep -Fq 'vulkan gbm gles gles1 egl gl glu glut glfw cl' scripts/build.sh
           ! grep -Eq '(^|[[:space:]])(drm|dri|all)([[:space:]]|$)' <<< \
             "$(grep -A4 'make -C /work/src/mali_termux_wsi' scripts/build.sh)"

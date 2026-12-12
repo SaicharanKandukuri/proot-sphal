@@ -138,8 +138,8 @@ git clone https://github.com/libhybris/libhybris.git
 git -C libhybris checkout --detach 7079712a42ea2754adf747e70c6cc75764c8596e
 git clone https://github.com/Linux-on-droid/android-headers-30.git
 git -C android-headers-30 checkout --detach a6261c5cce8e945868b68318e867e382dea4bffd
-git clone https://github.com/ZenFox3/Mali_Termux-WSI.git
-git -C Mali_Termux-WSI checkout --detach 3e23b8cf8c97acb70cae2e5887f0a4995e628e12
+git clone https://github.com/SaicharanKandukuri/Mali_Termux-WSI.git
+git -C Mali_Termux-WSI checkout --detach d5cdf22d3d8fe21841cfc2ac7c76007ddc601562
 git clone https://github.com/KhronosGroup/Vulkan-Headers.git
 git -C Vulkan-Headers checkout --detach d277a0a3cda9c682708c93279f0c72cd6b0ae3f3
 git clone https://github.com/KhronosGroup/SPIRV-Cross.git
@@ -175,7 +175,7 @@ make -C common -j"$jobs" && make -C hardware -j"$jobs"
 make -C common install && make -C hardware install
 
 git -C "$HOME/Mali_Termux-WSI" apply \
-  "$repo"/patches/mali-termux-wsi/0015-rebase-glibc-stack-on-zenfox-3e23b8c.patch
+  "$repo"/patches/mali-termux-wsi/0015-rebase-glibc-stack-on-wayland-wsi.patch
 common_flags="-O2 -g0 -Wall -fPIC -D_LARGEFILE64_SOURCE"
 common_flags+=" -include $HOME/android-headers-30/android/log.h"
 common_flags+=" -I$HOME/Vulkan-Headers/include -I$HOME/android-headers-30 -I$spv/include"

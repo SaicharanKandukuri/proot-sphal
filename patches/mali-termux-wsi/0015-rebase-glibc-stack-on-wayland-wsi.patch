@@ -1,10 +1,10 @@
 From: uDroid graphics runtime
-Subject: [PATCH] glibc: carry SPHAL guest adaptations on ZenFox 3e23b8c
+Subject: [PATCH] glibc: carry SPHAL guest adaptations on the Wayland WSI head
 
-Rebase the qualified glibc loader, X11, GBM, GLES, OpenCL and GLX
-adaptations onto ZenFox 3e23b8c. Keep its new buffer registry and OpenVG
-work while handling glibc's versioned libc symbols in the Vulkan C++ check.
-
+Rebase the qualified glibc loader, X11, GBM, GLES, OpenCL, GLX and Wayland
+adaptations onto the uDroid Wayland-WSI head. Mali driver identity is matched
+by vendor/ODM path prefix instead of the MALI_DRIVER override, and the Vulkan
+C++ gate accepts glibc's versioned libc symbols.
 diff --git a/API/CL/Include/cl.map b/API/CL/Include/cl.map
 index 2b9dba3..e06a18f 100644
 --- a/API/CL/Include/cl.map
@@ -646,7 +646,7 @@ index 35259bc..93e30a7 100644
              "_ZN7android38AHardwareBuffer_to_ANativeWindowBufferEP15AHardwareBuffer");
      }
 diff --git a/API/EGL/Include/mali_sphal.h b/API/EGL/Include/mali_sphal.h
-index 1cf5bfe..2d23b15 100644
+index 7151e6a..122080e 100644
 --- a/API/EGL/Include/mali_sphal.h
 +++ b/API/EGL/Include/mali_sphal.h
 @@ -4,7 +4,10 @@
@@ -658,9 +658,9 @@ index 1cf5bfe..2d23b15 100644
  #include <android/dlext.h>
 +#endif
  
- #define MALI_SPHAL_DEFAULT "/vendor/lib64/egl/libGLES_mali.so"
- 
-@@ -18,6 +21,9 @@ static inline int mali_debug_enabled(void) {
+ #ifndef RTLD_DEEPBIND
+ #define RTLD_DEEPBIND 0x8 /* glibc; absent in bionic headers */
+@@ -22,6 +25,9 @@ static inline int mali_debug_enabled(void) {
  }
  
  static inline void* mali_sphal_load(const char* path) {
@@ -669,8 +669,8 @@ index 1cf5bfe..2d23b15 100644
 +#else
      const int debug = mali_debug_enabled();
  
-     
-@@ -59,4 +65,5 @@ static inline void* mali_sphal_load(const char* path) {
+     {
+@@ -76,4 +82,5 @@ static inline void* mali_sphal_load(const char* path) {
  
      if (debug) fprintf(stderr, "[shim] SPHAL completely unavailable\n");
      return NULL;
@@ -679,10 +679,10 @@ index 1cf5bfe..2d23b15 100644
 +#endif
 +}
 diff --git a/API/EGL/Include/shim_wayland.inc b/API/EGL/Include/shim_wayland.inc
-index 118a77c..4235938 100644
+index 2a1624e..18d1ee6 100644
 --- a/API/EGL/Include/shim_wayland.inc
 +++ b/API/EGL/Include/shim_wayland.inc
-@@ -96,25 +96,32 @@ static void swl_present(shim_surf* s, int slot) {
+@@ -106,25 +106,32 @@ static void swl_present(shim_surf* s, int slot) {
  
  static void* shim_wl_display(void* native) {
      if (shim_init()) { SET_ERR(E_BAD_DISPLAY); return NULL; }
@@ -731,7 +731,7 @@ index 118a77c..4235938 100644
      return d;
  }
  
-@@ -198,6 +205,22 @@ static struct zwp_linux_dmabuf_v1* swl_dmabuf_get(void) {
+@@ -208,6 +215,22 @@ static struct zwp_linux_dmabuf_v1* swl_dmabuf_get(void) {
      return r;
  }
  
@@ -754,7 +754,7 @@ index 118a77c..4235938 100644
  static void* swl_buffer_from_dmabuf(void* d, uint32_t fourcc, int w, int h,
                                      int fd, uint32_t stride, uint32_t off,
                                      uint64_t mod) {
-@@ -213,4 +236,4 @@ static void* swl_buffer_from_dmabuf(void* d, uint32_t fourcc, int w, int h,
+@@ -223,4 +246,4 @@ static void* swl_buffer_from_dmabuf(void* d, uint32_t fourcc, int w, int h,
      zwp_linux_buffer_params_v1_destroy(p);
      wl_display_flush((struct wl_display*)G.wl_native);
      return b;
@@ -881,10 +881,10 @@ index bdfba55..d8e4d51 100644
              free(cp);
          }
 diff --git a/API/EGL/Scripts/egl_x11_shim.c b/API/EGL/Scripts/egl_x11_shim.c
-index c92845a..8964cf5 100644
+index 21cccf3..1fe2529 100644
 --- a/API/EGL/Scripts/egl_x11_shim.c
 +++ b/API/EGL/Scripts/egl_x11_shim.c
-@@ -337,6 +337,11 @@ static struct {
+@@ -342,6 +342,11 @@ static struct {
      int fctx_ok;
  } G = { .mu = PTHREAD_MUTEX_INITIALIZER };
  
@@ -896,7 +896,7 @@ index c92845a..8964cf5 100644
  static __thread int T_err;
  static __thread shim_surf* T_surf;
  static __thread int T_cur_gl;   /* API of the current context */
-@@ -468,7 +473,7 @@ static int shim_init(void) {
+@@ -473,7 +478,7 @@ static int shim_init(void) {
      if (!G.ready) {
          G.mali = mali_sphal_load(MALI_SPHAL_DEFAULT);
          if (G.mali) {
@@ -905,7 +905,7 @@ index c92845a..8964cf5 100644
              G.ready = 1;
          } else {
              DBG("[shim] Failed to load Mali driver\n");
-@@ -478,7 +483,7 @@ static int shim_init(void) {
+@@ -483,7 +488,7 @@ static int shim_init(void) {
      return G.ready ? 0 : -1;
  }
  
@@ -914,7 +914,7 @@ index c92845a..8964cf5 100644
  
  static __thread int T_ctx_e;
  
-@@ -591,47 +596,63 @@ static int xlib_default_screen(void* xdpy) {
+@@ -596,47 +601,63 @@ static int xlib_default_screen(void* xdpy) {
  
  static void* shim_display(void* native, int scr, int is_xcb) {
      if (shim_init()) return NULL;
@@ -1014,7 +1014,7 @@ index c92845a..8964cf5 100644
      return d;
  }
  
-@@ -1645,13 +1666,20 @@ static int gbm_load(void) {
+@@ -1654,13 +1675,20 @@ static int gbm_load(void) {
  static void* gbm_display(void* native) {
      (void)native;
      if (shim_init()) { SET_ERR(E_BAD_DISPLAY); return NULL; }
@@ -1039,7 +1039,7 @@ index c92845a..8964cf5 100644
      if (!d) SET_ERR(E_BAD_DISPLAY);
      DBG("[shim] GBM platform display %p\n", d);
      return d;
-@@ -1902,8 +1930,10 @@ static int api_mode(void) {
+@@ -1911,8 +1939,10 @@ static int api_mode(void) {
  static void* surfaceless_display(void* native) {
      if (native) { SET_ERR(E_BAD_PARAMETER); return NULL; }
      if (shim_init()) { SET_ERR(E_BAD_DISPLAY); return NULL; }
@@ -1050,7 +1050,7 @@ index c92845a..8964cf5 100644
      if (!d) SET_ERR(E_BAD_DISPLAY);
      DBG("[shim] surfaceless platform display %p\n", d);
      return d;
-@@ -3307,6 +3337,8 @@ static pthread_once_t g_renderer_once = PTHREAD_ONCE_INIT;
+@@ -3381,6 +3411,8 @@ static pthread_once_t g_renderer_once = PTHREAD_ONCE_INIT;
  
  static void* renderer_probe(void* arg) {
      (void)arg;
@@ -1059,7 +1059,7 @@ index c92845a..8964cf5 100644
      void* (*gd)(void*)  = rsym("eglGetDisplay");
      unsigned (*init)(void*, int*, int*) = rsym("eglInitialize");
      unsigned (*choose)(void*, const int*, void**, int, int*) = rsym("eglChooseConfig");
-@@ -3316,14 +3348,14 @@ static void* renderer_probe(void* arg) {
+@@ -3390,14 +3422,14 @@ static void* renderer_probe(void* arg) {
      unsigned (*dctx)(void*, void*) = rsym("eglDestroyContext");
      unsigned (*dsurf)(void*, void*) = rsym("eglDestroySurface");
      const unsigned char* (*gs)(unsigned) = glp("glGetString");
@@ -1077,7 +1077,7 @@ index c92845a..8964cf5 100644
  
      static const int pattr[] = { 0x3057, 1, 0x3056, 1, E_NONE };
      static const int xattr[] = { 0x3098, 2, E_NONE };
-@@ -3338,6 +3370,8 @@ static void* renderer_probe(void* arg) {
+@@ -3412,6 +3444,8 @@ static void* renderer_probe(void* arg) {
      }
      if (ctx) dctx(d, ctx);
      if (surf) dsurf(d, surf);
@@ -1086,7 +1086,7 @@ index c92845a..8964cf5 100644
      return NULL;
  }
  
-@@ -3356,11 +3390,14 @@ static const char* device_renderer(void) {
+@@ -3430,11 +3464,14 @@ static const char* device_renderer(void) {
  static const char* drv_vendor(void) {
      static const char* v;
      if (!v) {
@@ -1101,7 +1101,7 @@ index c92845a..8964cf5 100644
      }
      return v ? v : "";
  }
-@@ -3368,11 +3405,14 @@ static const char* drv_vendor(void) {
+@@ -3442,11 +3479,14 @@ static const char* drv_vendor(void) {
  static const char* drv_egl_version(void) {
      static const char* ver;
      if (!ver) {
@@ -1116,7 +1116,7 @@ index c92845a..8964cf5 100644
      }
      return ver ? ver : "";
  }
-@@ -3625,11 +3665,41 @@ static int dref_total(void) {          /* Called with G.mu held */
+@@ -3699,11 +3739,41 @@ static int dref_total(void) {          /* Called with G.mu held */
      return t;
  }
  
@@ -1158,7 +1158,7 @@ index c92845a..8964cf5 100644
      unsigned r = f(d, maj, min);
      if (r) {
          pthread_mutex_lock(&G.mu);
-@@ -3642,6 +3712,7 @@ EXPORT unsigned eglInitialize(void* d, int* maj, int* min) {
+@@ -3716,6 +3786,7 @@ EXPORT unsigned eglInitialize(void* d, int* maj, int* min) {
          else DBG("[shim] eglInitialize: MAX_DPY (%d) reached, display %p not tracked\n", MAX_DPY, d);
          pthread_mutex_unlock(&G.mu);
      }
@@ -1166,7 +1166,7 @@ index c92845a..8964cf5 100644
      return r;
  }
  
-@@ -3708,18 +3779,59 @@ EXPORT unsigned eglTerminate(void* d) {
+@@ -3782,18 +3853,59 @@ EXPORT unsigned eglTerminate(void* d) {
      if (!f) *(void**)&f = rsym("eglTerminate");
      if (!f) return 0;
  
@@ -1229,16 +1229,6 @@ index c92845a..8964cf5 100644
  }
  
  EXPORT unsigned eglExportDMABUFImageQueryMESA(void* d, void* image, int* fourcc,
-diff --git a/API/EGL/Scripts/wl_server.c b/API/EGL/Scripts/wl_server.c
-index c4f35c8..e6198f0 100644
---- a/API/EGL/Scripts/wl_server.c
-+++ b/API/EGL/Scripts/wl_server.c
-@@ -1,4 +1,5 @@
- #include <wayland-server.h>
-+#include <stdio.h>
- #include <stdlib.h>
- #include <unistd.h>
- #include <string.h>
 diff --git a/API/GL/GLFW/Scripts/libglfw.c b/API/GL/GLFW/Scripts/libglfw.c
 index d2ac22e..b524017 100644
 --- a/API/GL/GLFW/Scripts/libglfw.c
@@ -1370,7 +1360,7 @@ index 9a55ae1..2efa82f 100644
  
  /* AHardwareBuffer* -> ANativeWindowBuffer* (same object, no separate refcount) */
 diff --git a/API/GL/Scripts/glx_shim.c b/API/GL/Scripts/glx_shim.c
-index 452676f..acb56b0 100644
+index e899f35..8205359 100644
 --- a/API/GL/Scripts/glx_shim.c
 +++ b/API/GL/Scripts/glx_shim.c
 @@ -9,8 +9,8 @@
@@ -1384,7 +1374,7 @@ index 452676f..acb56b0 100644
   * Desktop GL 1.x (glBegin/glEnd, display lists, glFrustum...) is emulated over GLES 1.1 in gl_compat.c;
   * run fixed-function applications with GLX_ES=1.
   */
-@@ -958,6 +958,8 @@ static int glx_es_version(int major, int profile, int have_attribs) {
+@@ -957,6 +957,8 @@ static int glx_es_version(int major, int profile, int have_attribs) {
          v = mj >= 3 ? 3 : (mj == 1 ? 1 : 2); why = "explicit ES profile requested";
      } else if (have_attribs && major == 1) {
          v = 1; why = "app requested GL 1.x";
@@ -1521,10 +1511,10 @@ index 9bded58..518a6a4 100644
  }
  
 diff --git a/API/Vulkan/Include/mali_loader.h b/API/Vulkan/Include/mali_loader.h
-index 46d7fe8..37a2fd9 100644
+index 6d4f720..c9f3708 100644
 --- a/API/Vulkan/Include/mali_loader.h
 +++ b/API/Vulkan/Include/mali_loader.h
-@@ -115,8 +115,6 @@ static hwvulkan_device_t* mali_hal_open(void* h) {
+@@ -127,8 +127,6 @@ static hwvulkan_device_t* mali_hal_open(void* h) {
  }
  
  /* ---- 3. Pointer Verification (/proc/self/maps) ---- */
@@ -1533,7 +1523,7 @@ index 46d7fe8..37a2fd9 100644
  static int mali_find_map(const void* p, char* perms, char* path, size_t plen) {
      FILE* f = fopen("/proc/self/maps", "r");
      if (!f) return 0;
-@@ -140,28 +138,31 @@ static int mali_find_map(const void* p, char* perms, char* path, size_t plen) {
+@@ -152,28 +150,31 @@ static int mali_find_map(const void* p, char* perms, char* path, size_t plen) {
      return found;
  }
  
@@ -1583,12 +1573,14 @@ index 46d7fe8..37a2fd9 100644
  }
  
  static const char* mali_classify(const void* p) {
-@@ -183,10 +184,6 @@ static void mali_report(mali_ctx* c, const char* const* names, size_t n, int dev
+@@ -195,12 +196,6 @@ static void mali_report(mali_ctx* c, const char* const* names, size_t n, int dev
  static int mali_load(mali_ctx* c, const char* path) {
      memset(c, 0, sizeof *c);
  
--    const char* b = strrchr(path, '/');
--    b = b ? b + 1 : path;
+-    const char* g_mali_src = getenv("MALI_DRIVER");
+-    if (!g_mali_src || !*g_mali_src) g_mali_src = path;
+-    const char* b = strrchr(g_mali_src, '/');
+-    b = b ? b + 1 : g_mali_src;
 -    snprintf(g_mali_name, sizeof g_mali_name, "%s", b);
 -
      void* h = mali_sphal_load(path);
@@ -1639,7 +1631,7 @@ index 09650d3..232f31a 100644
  #endif
  #endif
 diff --git a/makefile b/makefile
-index 910bc71..e9cfd0b 100644
+index fe88696..8a0e5a2 100644
 --- a/makefile
 +++ b/makefile
 @@ -72,14 +72,16 @@ GLUT_CFLAGS := -I$(GLUT_DIR)/Include

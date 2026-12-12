@@ -12,8 +12,9 @@ Linux EGL / GLES / GL / GLU / GLUT / GLFW / GBM / OpenCL / Vulkan application
 
 The launcher prepends the private ZenFox and libhybris directories only for its
 child process. The package has one runtime implementation plus the deprecated
-Vulkan compatibility forwarding entry point; it does not set `DISPLAY` or
-replace the guest's system libraries. Vendor libraries are loaded from the
+Vulkan compatibility forwarding entry point and the Wayland session launcher;
+neither sets `DISPLAY` to a value of its own, and neither replaces the guest's
+system libraries. Vendor libraries are loaded from the
 running Android system and remain subject to SELinux and device permissions.
 
 No Mesa, Zink, Panfrost, fake DRM/KMS interposer, DRI/VA driver, root access,

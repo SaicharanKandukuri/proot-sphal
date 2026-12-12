@@ -64,7 +64,7 @@ done
 git -C "$output/src/libhybris" diff --check
 
 zenfox_patches=(
-    0015-rebase-glibc-stack-on-zenfox-3e23b8c.patch
+    0015-rebase-glibc-stack-on-wayland-wsi.patch
 )
 for patch_name in "${zenfox_patches[@]}"; do
     patch=$repo_root/patches/mali-termux-wsi/$patch_name

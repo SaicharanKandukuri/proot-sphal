@@ -11,8 +11,8 @@
       "revision": "a6261c5cce8e945868b68318e867e382dea4bffd"
     },
     "mali_termux_wsi": {
-      "url": "https://github.com/ZenFox3/Mali_Termux-WSI.git",
-      "revision": "3e23b8cf8c97acb70cae2e5887f0a4995e628e12"
+      "url": "https://github.com/SaicharanKandukuri/Mali_Termux-WSI.git",
+      "revision": "d5cdf22d3d8fe21841cfc2ac7c76007ddc601562"
     },
     "vulkan_headers": {
       "url": "https://github.com/KhronosGroup/Vulkan-Headers.git",

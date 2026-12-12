@@ -1,9 +1,14 @@
 # Qualification matrix
 
-The current source lock pins ZenFox revision
-`3e23b8cf8c97acb70cae2e5887f0a4995e628e12`. A clean Jammy-based
-`scripts/build.sh` run packaged its GL, EGL, GLES, Vulkan, OpenCL, OpenVG,
-GBM, GLFW, GLU, and GLUT libraries plus 16 BCn shaders. That exact staged
+The qualification results below were produced with the previous source lock,
+ZenFox revision `3e23b8cf8c97acb70cae2e5887f0a4995e628e12`. The current lock
+moves to the uDroid Wayland-WSI head
+`d5cdf22d3d8fe21841cfc2ac7c76007ddc601562`; that head requires requalification.
+Only the EGL and Vulkan targets have been compiled so far.
+
+That previous lock's clean Jammy-based `scripts/build.sh` run packaged its GL,
+EGL, GLES, Vulkan, OpenCL, OpenVG, GBM, GLFW, GLU, and GLUT libraries plus 16
+BCn shaders. That exact staged
 runtime passed the requested GL 1.0–3.2 compatibility and GL 3.3–4.6 core
 draw/readback matrix, GLES 1.1 through 3.2 pbuffer draw/readback, five
 GBM/EGL and OpenCL cycles, 60 XCB Vulkan immediate presents, and 12 OpenVG
