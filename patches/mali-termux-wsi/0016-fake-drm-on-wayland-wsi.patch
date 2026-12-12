@@ -1,20 +1,38 @@
 From: uDroid graphics runtime
-Subject: [PATCH] drm: carry the fake render node on the Wayland WSI head
+Subject: [PATCH] drm/gbm: make the fake render node usable for dmabuf clients
 
-Rebase the kernel-less libdrm interposer onto the current Wayland WSI source.
-It fakes /dev/dri card and render nodes, backs dumb buffers with
-AHardwareBuffer, and registers GBM buffers by handle, so GBM/EGL dmabuf
-clients can run without a kernel DRM device.
+Rebase the kernel-less libdrm interposer onto the current Wayland WSI source
+and complete the GBM path on glibc.
 
-The rebase carries the fd-duplication contract from 0009 and the glibc/hybris
-port from 0010. It deliberately omits the eventfd-id registry guard from 0011:
-that field only exists on kernels with eventfd fdinfo identity (Linux 5.2+),
-and opens on older kernels otherwise fail with ENODATA.
+- resolve AHardwareBuffer through libnativewindow with libhybris instead of
+  linking it, and keep the API-level and R8 fallbacks for the pinned headers
+- resolve drm_ahb_register from gbm_bo_create in glibc mode, so foreign
+  buffers are registered with the DRM shim
+- store the AHardwareBuffer dmabuf fd at registration and resolve
+  drmPrimeHandleToFD by local handle or GBM key
 
-It also pulls the API-level header so AHardwareBuffer declarations are
-visible, and keeps the R8 format buildable against the pinned headers.
+The eventfd-id guard from 0011 is deliberately omitted: the field does not
+exist on pre-5.2 kernels, where opens otherwise fail with ENODATA.
+diff --git a/API/EGL/GBM/Scripts/libgbm_ahb.c b/API/EGL/GBM/Scripts/libgbm_ahb.c
+index f0a3582..b03fa18 100644
+--- a/API/EGL/GBM/Scripts/libgbm_ahb.c
++++ b/API/EGL/GBM/Scripts/libgbm_ahb.c
+@@ -204,7 +204,12 @@ static struct gbm_bo* bo_new(struct gbm_device* d, uint32_t w, uint32_t h,
+     bo->dev = d; bo->w = w; bo->h = h; bo->fmt = f; bo->flags = flags;
+     bo->bpp = bpp; bo->stride = desc.stride * bpp; bo->linear = linear;
+ 
+-    /* DRM-AHB: key = gbm_bo_get_handle().u32 (lower 32 bits of the anwb pointer) */
++    /* DRM-AHB: key = gbm_bo_get_handle().u32 (lower 32 bits of the anwb pointer).
++     * The glibc build does not run init_native_syms(), so resolve here. */
++    if (!drm_reg) {
++        drm_reg = (drm_reg_fn)dlsym(RTLD_DEFAULT, "drm_ahb_register");
++        drm_unreg = (drm_unreg_fn)dlsym(RTLD_DEFAULT, "drm_ahb_unregister");
++    }
+     if (drm_reg) drm_reg(bo->ahb, (uint32_t)(uintptr_t)bo->anwb);
+     if (!bo_reg(bo)) {                       /* register full */
+         if (drm_unreg) drm_unreg(bo->ahb);
 diff --git a/API/drm/Scripts/libdrm_ahb.c b/API/drm/Scripts/libdrm_ahb.c
-index ed8cbef..9f52aa8 100644
+index ed8cbef..9da32de 100644
 --- a/API/drm/Scripts/libdrm_ahb.c
 +++ b/API/drm/Scripts/libdrm_ahb.c
 @@ -7,6 +7,7 @@
@@ -36,7 +54,97 @@ index ed8cbef..9f52aa8 100644
  /* ---- Helper macro pentru dlsym ---- */
  #define REAL(ret, name, args) \
      static ret (*real) args; \
-@@ -680,7 +685,7 @@ static int path_type(const char* p) {
+@@ -39,6 +44,61 @@
+ typedef struct { int version, numFds, numInts; int data[]; } nh_t;
+ const void* AHardwareBuffer_getNativeHandle(const AHardwareBuffer* b);
+ 
++#ifdef SHIM_GLIBC
++#include "shim_dl.h"
++static struct {
++    int (*alloc)(const AHardwareBuffer_Desc*, AHardwareBuffer**);
++    void (*describe)(const AHardwareBuffer*, AHardwareBuffer_Desc*);
++    void (*acquire)(AHardwareBuffer*);
++    void (*release)(AHardwareBuffer*);
++    int (*lock)(AHardwareBuffer*, uint64_t, int32_t, const ARect*, void**);
++    int (*unlock)(AHardwareBuffer*, int32_t*);
++    const void* (*get_nh)(const AHardwareBuffer*);
++} HA;
++
++static void ha_init(void) {
++    static int done;
++    if (done) return;
++    done = 1;
++    void* h = shim_dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
++    if (!h) h = shim_dlopen("/system/lib64/libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
++    if (!h) return;
++    *(void**)&HA.alloc    = shim_dlsym(h, "AHardwareBuffer_allocate");
++    *(void**)&HA.describe = shim_dlsym(h, "AHardwareBuffer_describe");
++    *(void**)&HA.acquire  = shim_dlsym(h, "AHardwareBuffer_acquire");
++    *(void**)&HA.release  = shim_dlsym(h, "AHardwareBuffer_release");
++    *(void**)&HA.lock     = shim_dlsym(h, "AHardwareBuffer_lock");
++    *(void**)&HA.unlock   = shim_dlsym(h, "AHardwareBuffer_unlock");
++    *(void**)&HA.get_nh   = shim_dlsym(h, "AHardwareBuffer_getNativeHandle");
++}
++
++static int ha_alloc(const AHardwareBuffer_Desc* d, AHardwareBuffer** o) {
++    ha_init(); return HA.alloc ? HA.alloc(d, o) : -1;
++}
++static void ha_describe(const AHardwareBuffer* b, AHardwareBuffer_Desc* d) {
++    ha_init(); if (HA.describe) HA.describe(b, d);
++}
++static void ha_acquire(AHardwareBuffer* b) { ha_init(); if (HA.acquire) HA.acquire(b); }
++static void ha_release(AHardwareBuffer* b) { ha_init(); if (HA.release) HA.release(b); }
++static int ha_lock(AHardwareBuffer* b, uint64_t u, int32_t f, const ARect* r, void** p) {
++    ha_init(); return HA.lock ? HA.lock(b, u, f, r, p) : -1;
++}
++static int ha_unlock(AHardwareBuffer* b, int32_t* f) {
++    ha_init(); return HA.unlock ? HA.unlock(b, f) : -1;
++}
++static const void* ha_get_nh(const AHardwareBuffer* b) {
++    ha_init(); return HA.get_nh ? HA.get_nh(b) : NULL;
++}
++
++#define AHardwareBuffer_allocate        ha_alloc
++#define AHardwareBuffer_describe        ha_describe
++#define AHardwareBuffer_acquire         ha_acquire
++#define AHardwareBuffer_release         ha_release
++#define AHardwareBuffer_lock            ha_lock
++#define AHardwareBuffer_unlock          ha_unlock
++#define AHardwareBuffer_getNativeHandle ha_get_nh
++#endif
++
+ static int ahb_dmabuf_fd(AHardwareBuffer* ahb) {
+     const nh_t* h = AHardwareBuffer_getNativeHandle(ahb);
+     if (!h || h->numFds <= 1) return -1;
+@@ -296,11 +356,14 @@ static int bo_close(uint32_t h) {
+ int drm_ahb_register(AHardwareBuffer* ahb, uint32_t key) {
+     AHardwareBuffer_Desc d; AHardwareBuffer_describe(ahb, &d);
+     AHardwareBuffer_acquire(ahb);
++    int dmafd = ahb_dmabuf_fd(ahb);   /* GBM import path: kms clients ask by key */
+     pthread_mutex_lock(&mu);
+     for (uint32_t i = 1; i <= MAX_BO; i++) if (!bos[i].ahb) {
+         bos[i].ahb = ahb; bos[i].w = d.width; bos[i].h = d.height; bos[i].bpp = 32;
+-        bos[i].pitch = d.stride * 4; bos[i].dmafd = -1; bos[i].map = NULL;
++        bos[i].pitch = d.stride * 4; bos[i].dmafd = dmafd; bos[i].map = NULL;
+         bos[i].key = key; bos[i].foreign = 1;
++        if (getenv("DRM_AHB_DEBUG"))
++            fprintf(stderr, "[drm-ahb] register slot=%u key=0x%x dmafd=%d\n", i, key, dmafd);
+         pthread_mutex_unlock(&mu); return (int)i;
+     }
+     pthread_mutex_unlock(&mu);
+@@ -316,8 +379,10 @@ void drm_ahb_unregister(AHardwareBuffer* ahb) {
+ 
+ static int prime_to_fd(uint32_t h, uint32_t flags, int* out) {
+     pthread_mutex_lock(&mu);
+-    bo_t* b = bo_get(h);
++    bo_t* b = bo_lookup(h);   /* local handle or GBM foreign key */
+     int src = b ? b->dmafd : -1;
++    if (getenv("DRM_AHB_DEBUG"))
++        fprintf(stderr, "[drm-ahb] prime key=0x%x found=%d dmafd=%d\n", h, b != NULL, src);
+     int r = -1;
+     if (src >= 0) r = (int)syscall(SYS_fcntl, src, (flags & O_CLOEXEC) ? F_DUPFD_CLOEXEC : F_DUPFD, 0);
+     pthread_mutex_unlock(&mu);
+@@ -680,7 +745,7 @@ static int path_type(const char* p) {
      return !strncmp(p + 9, "renderD", 7) ? DRM_NODE_RENDER : DRM_NODE_PRIMARY;
  }
  
@@ -45,7 +153,7 @@ index ed8cbef..9f52aa8 100644
  int close(int fd) {
      REAL(int, close, (int));
      dev_unregister(fd);          /* înainte de close, ca să nu ștergi un fd refolosit de alt thread */
-@@ -710,22 +715,10 @@ int dup3(int oldfd, int newfd, int flags) {
+@@ -710,22 +775,10 @@ int dup3(int oldfd, int newfd, int flags) {
      }
      return r;
  }
