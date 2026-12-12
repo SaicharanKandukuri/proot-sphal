@@ -33,9 +33,10 @@ apt install -y weston wayland-utils vulkan-tools glmark2-wayland \
 
 The runtime ships a kernel-less libdrm interposer. Opening `/dev/dri/card*` or
 `/dev/dri/renderD*` returns a fake device backed by AHardwareBuffer, so
-GBM/EGL dmabuf clients work without a kernel render node. `proot-wayland-run`
-preloads it by default; set `PROOT_SPHAL_DRM=0` to disable it. The nodes are
-virtual, so they may not appear in `ls /dev/dri`.
+GBM/EGL dmabuf clients work without a kernel render node. It is opt-in:
+set `PROOT_SPHAL_DRM=1` for a DRM/GBM client or compositor. Do not enable it
+for ordinary clients; apps that link the real libdrm may fail on missing
+symbols. The nodes are virtual, so they may not appear in `ls /dev/dri`.
 
 The compositor and the client must share `XDG_RUNTIME_DIR`, and the socket must
 exist before the launcher runs:

@@ -46,9 +46,18 @@ run_case()
     fi
 }
 
+SPHAL=${SPHAL:-/vendor/lib64/egl/libGLES_mali.so}
+PROOT_SPHAL_RUN=${PROOT_SPHAL_RUN:-/opt/proot-sphal/bin/proot-sphal-run}
+
 run_case wayland-info required wayland-info
 run_case simple-egl required weston-simple-egl
-run_case dmabuf-egl optional weston-simple-dmabuf-egl
+# DMABUF test clients need the fake render node, which is opt-in.
+if [ -r "$SPHAL" ] && [ -x "$PROOT_SPHAL_RUN" ]; then
+    run_case dmabuf-egl required env PROOT_SPHAL_DRM=1 \
+        "$PROOT_SPHAL_RUN" "$SPHAL" weston-simple-dmabuf-egl
+else
+    skip "dmabuf-egl (no SPHAL launcher: $PROOT_SPHAL_RUN $SPHAL)"
+fi
 run_case vkcube required vkcube --wsi wayland --c 200
 run_case glmark2 optional glmark2-es2-wayland -b :duration=5
 run_case gtk4-demo optional gtk4-demo --run=basic
