@@ -126,6 +126,7 @@ docker run --rm --platform linux/arm64 \
         install -m 0644 /repo/include/proot_sphal.h "$prefix/include/"
         install -m 0755 /repo/scripts/proot-sphal-run "$prefix/bin/"
         install -m 0755 /repo/scripts/proot-vulkan-x11-run "$prefix/bin/"
+        install -m 0755 /repo/scripts/proot-wayland-run "$prefix/bin/"
 
         cmake -S /work/src/spirv_cross -B /work/build/spirv-cross -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -350,6 +351,7 @@ python3 "$repo_root/packaging/verify_libhybris.py" \
 for required in \
     bin/proot-sphal-run \
     bin/proot-vulkan-x11-run \
+    bin/proot-wayland-run \
     lib/zenfox/libvulkan.so \
     lib/zenfox/libvulkan.so.1 \
     lib/zenfox/libgbm.so.1 \

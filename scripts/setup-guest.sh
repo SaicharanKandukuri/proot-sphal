@@ -184,6 +184,7 @@ out=$HOME/Mali_Termux-WSI/build-guest
 zenfox=/opt/proot-sphal/lib/zenfox
 install -d /opt/proot-sphal/bin "$zenfox"
 install -m 0755 "$repo/scripts/proot-sphal-run" /opt/proot-sphal/bin/
+install -m 0755 "$repo/scripts/proot-wayland-run" /opt/proot-sphal/bin/
 for lib in libvulkan.so.1 libgbm.so.1 libGLESv2.so.2 libGLESv1_CM.so.1 \
     libEGL.so.1 libGL.so.1 libGLU.so.1 libglut.so.3 libglfw.so.3 \
     libOpenCL.so.1 libOpenVG.so.1; do

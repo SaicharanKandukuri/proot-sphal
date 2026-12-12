@@ -72,6 +72,11 @@ For Vulkan, set `MALI_ICD_LIB` to your readable `/vendor` or `/odm` HAL and
 run an XCB application through the same launcher. See [Vulkan](docs/VULKAN.md)
 for the command and present-mode choices.
 
+For Wayland, start a compositor inside the guest and launch clients with
+`proot-wayland-run`, which sets `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY` for
+you. Compositors are not packaged. See [Wayland](docs/WAYLAND.md) for the
+nested-Weston test recipe and the current limitations.
+
 ## Use fake-chroot-ng instead of PRoot
 
 [fake-chroot-ng](https://github.com/sylirre/fake-chroot-ng) can enter the
@@ -181,6 +186,7 @@ LDFLAGS="-L$spv/lib -Wl,-z,noexecstack" \
   vulkan gbm gles gles1 egl gl glu glut glfw cl vg bcshaders
 
 install -Dm755 "$repo/scripts/proot-sphal-run" /opt/proot-sphal/bin/proot-sphal-run
+install -Dm755 "$repo/scripts/proot-wayland-run" /opt/proot-sphal/bin/proot-wayland-run
 install -d /opt/proot-sphal/lib/zenfox /opt/proot-sphal/share/zenfox/bc_shaders
 cp -a "$HOME/Mali_Termux-WSI/build-guest"/lib*.so* /opt/proot-sphal/lib/zenfox/
 ln -sfn libGL.so.1 /opt/proot-sphal/lib/zenfox/libGLX.so

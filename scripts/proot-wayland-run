@@ -1,0 +1,65 @@
+#!/bin/sh
+set -eu
+
+usage()
+{
+    cat >&2 <<'EOF'
+Usage: proot-wayland-run /vendor/or/odm/library.so COMMAND [ARG...]
+
+Run a glibc command with the packaged ZenFox libraries against a Wayland
+compositor inside the same guest.
+
+A compositor must already be listening on the socket named by WAYLAND_DISPLAY.
+The launcher exports XDG_RUNTIME_DIR and WAYLAND_DISPLAY to COMMAND; it does
+not start a compositor and does not replace DISPLAY.
+
+Environment:
+  WAYLAND_DISPLAY      socket name, or an absolute socket path (default wayland-0)
+  XDG_RUNTIME_DIR      directory holding the socket (default /tmp/udroid-wayland-<uid>)
+  MALI_ICD_LIB         Android Vulkan HAL for Vulkan commands
+EOF
+}
+
+[ "$#" -ge 2 ] || { usage; exit 2; }
+
+sphal=$1
+shift
+case "$sphal" in
+    /vendor/*|/odm/*) ;;
+    *) printf 'proot-wayland-run: SPHAL must be under /vendor or /odm\n' >&2; exit 2 ;;
+esac
+case "/$sphal/" in
+    */../*) printf "proot-wayland-run: '..' path segments are not allowed\n" >&2; exit 2 ;;
+esac
+[ -r "$sphal" ] || {
+    printf 'proot-wayland-run: SPHAL is not readable: %s\n' "$sphal" >&2
+    exit 2
+}
+
+display=${WAYLAND_DISPLAY:-wayland-0}
+case "$display" in
+    /*)
+        socket=$display
+        runtime_dir=$(dirname -- "$socket")
+        ;;
+    *)
+        runtime_dir=${XDG_RUNTIME_DIR:-/tmp/udroid-wayland-$(id -u)}
+        socket=$runtime_dir/$display
+        ;;
+esac
+
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ "${display#/}" = "$display" ]; then
+    mkdir -p -- "$runtime_dir"
+    chmod 700 -- "$runtime_dir"
+fi
+export XDG_RUNTIME_DIR="$runtime_dir"
+export WAYLAND_DISPLAY="$display"
+
+[ -S "$socket" ] || {
+    printf 'proot-wayland-run: no Wayland socket at %s\n' "$socket" >&2
+    printf 'Start a compositor first and point WAYLAND_DISPLAY at its socket.\n' >&2
+    exit 2
+}
+
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+exec "$script_dir/proot-sphal-run" "$sphal" "$@"
